@@ -78,6 +78,54 @@ function dailyPhraseIndex(date,count){
   return dayOfYear%count;
 }
 
+// Program-block session counting. A block's count only includes sessions
+// done since that block became active (startMs) — blocks rotate, so the
+// same blockId recurs every cycle and old sessions must not count again.
+const NON_PROGRAM_BLOCKS=['free','log'];
+function sessionTime(s){const t=Date.parse(s&&s.date);return Number.isNaN(t)?0:t;}
+function countBlockSessions(history,blockId,startMs){
+  return (history||[]).filter(h=>h.blockId===blockId&&!h.uncounted&&sessionTime(h)>(startMs||0)).length;
+}
+// Migration for data saved before a block start was stored: the current
+// block began right after the most recent program session of another block.
+function deriveBlockStart(history,blockId){
+  let start=0;
+  (history||[]).forEach(h=>{
+    if(!h.blockId||h.blockId===blockId||NON_PROGRAM_BLOCKS.includes(h.blockId))return;
+    start=Math.max(start,sessionTime(h));
+  });
+  return start;
+}
+
+// RFC-4180 CSV parser: quoted fields may contain commas, newlines and
+// doubled quotes (""). Returns rows of strings; blank lines are dropped.
+function parseCSV(text){
+  const rows=[];let row=[],field='',q=false;
+  const src=String(text).replace(/^\uFEFF/,'');
+  for(let i=0;i<src.length;i++){
+    const c=src[i];
+    if(q){
+      if(c==='"'){if(src[i+1]==='"'){field+='"';i++;}else q=false;}
+      else field+=c;
+    }else if(c==='"')q=true;
+    else if(c===','){row.push(field);field='';}
+    else if(c==='\n'||c==='\r'){
+      if(c==='\r'&&src[i+1]==='\n')i++;
+      row.push(field);field='';
+      if(row.some(f=>f!==''))rows.push(row);
+      row=[];
+    }else field+=c;
+  }
+  row.push(field);
+  if(row.some(f=>f!==''))rows.push(row);
+  return rows;
+}
+// Identity of a session across export/import, for skipping duplicates.
+function sessionImportKey(s){return`${s.date}|${s.dayLabel||s.dayId||''}|${s.blockId||''}`;}
+
+// Weight typed with a decimal comma ("72,5") → "72.5"; strips stray spaces.
+function normalizeDecimal(v){return String(v??'').trim().replace(/\s/g,'').replace(',','.');}
+
 // Epley estimate
 function est1RM(weight,reps){return Math.round(weight*(1+reps/30));}
 
@@ -95,5 +143,5 @@ function plateBreakdown(total,barWeight,plateSizes){
 }
 
 if(typeof module!=='undefined'&&module.exports){
-  module.exports={roundToHalf,computeStartWeight,getWeekReps,est1RM,plateBreakdown,shouldRestAlert,isoWeekNumber,tipLeft,matchExerciseNames,exerciseKey,nextCycleReps,dailyPhraseIndex};
+  module.exports={roundToHalf,computeStartWeight,getWeekReps,est1RM,plateBreakdown,shouldRestAlert,isoWeekNumber,tipLeft,matchExerciseNames,exerciseKey,nextCycleReps,dailyPhraseIndex,countBlockSessions,deriveBlockStart,parseCSV,sessionImportKey,normalizeDecimal};
 }

@@ -195,7 +195,7 @@ home_coming_up:"Coming up:",home_sessions_left:"sessions left",home_session_left
 home_next:"NEXT",home_all_days:"All days —",
 // Workout view
 workout_sets_done:"SETS DONE",workout_finish:"✓ FINISH WORKOUT",workout_complete_all:"Complete all sets to finish",
-workout_quit:"Quit without completing",workout_rest:"REST",workout_skip:"SKIP",workout_load:"↑ LOAD",
+workout_quit:"Quit without completing",workout_rest:"REST",workout_skip:"SKIP",rest_toggle_on:"Turn rest timer on",rest_toggle_off:"Turn rest timer off",rest_toggled_on:"Rest timer on ·",rest_toggled_off:"Rest timer off",workout_load:"↑ LOAD",
 workout_swap:"⇄ Swap",workout_sets:"sets",workout_reps:"reps",workout_last:"Last:",workout_try:"→ try",
 workout_col_reps:"Reps ↕",workout_col_set:"#",workout_col_kg:"kg",
 workout_hint_edit:"Double-tap ✓ on a done set to edit it",workout_swap_title:"Swap Exercise",
@@ -231,7 +231,7 @@ settings_how_7:"Quit without completing",settings_how_7b:"saves your done sets t
 settings_how_8:"This icon in the workout header",settings_how_8b:"opens the plate calculator — enter the total weight to see which plates to load per side.",
 history_delete:"Delete",history_delete_confirm:"Delete this session from history?",
 chart_title:"Progress",chart_no_data:"Not enough data yet",
-settings_export:"Export History (CSV)",settings_import:"Import History (CSV)",settings_import_done:"Imported",settings_import_sessions:"sessions",settings_import_error:"Invalid CSV file",settings_export_import:"Export / Import",
+settings_export:"Export History (CSV)",settings_import:"Import History (CSV)",settings_import_done:"Imported",settings_import_sessions:"sessions",settings_import_error:"Invalid CSV file",settings_import_dupes:"already in history, skipped",settings_export_import:"Export / Import",
 // Onboarding view
 ob_tagline:"Your gym. Your rules.",ob_subtitle:"Set up your training plan in 2 taps.",
 ob_freq:"How many days per week?",ob_iam:"I am",ob_full_body:"Full Body",ob_upper_lower:"Upper/Lower",
@@ -239,7 +239,7 @@ ob_ppl:"PPL + U/L",ob_male:"Male",ob_female:"Female",ob_start:"LET'S GO →",
 ob_change_later:"You can change this anytime in Settings.",
 // Quit modal
 quit_title:"Quit workout?",quit_save_info:"Completed sets will be saved to your history.",
-quit_confirm:"YEAH, I'M OUT",quit_keep:"KEEP GOING 💪",
+quit_confirm:"YEAH, I'M OUT",quit_count_block:"Count toward block",quit_count_block_desc:"Moves on to the next day. Off: saved to history only.",quit_keep:"KEEP GOING 💪",
 // Confirm dialogs
 confirm_reset_profile:"Reset your profile? Your workout history and weights will be kept, but the program will be regenerated.",
 confirm_clear_1:"This will permanently delete ALL your workout history, saved weights, and settings. Are you sure?",
@@ -283,7 +283,7 @@ bw_title:"Body Weight",bw_add:"Save",bw_placeholder:"kg today",
 backup_export:"Export backup (JSON)",backup_import:"Import backup (JSON)",
 backup_desc:"Full backup: history, weights, settings & profile. Data never leaves your device unless you share the file yourself.",
 backup_confirm:"Replace current data with the backup file? This overwrites existing data.",
-backup_error:"Invalid backup file",
+backup_error:"Invalid backup file",backup_offer:"Tip: download a backup first so you can restore your data if needed.",backup_saved:"Backup downloaded",backup_proceed:"CONTINUE",backup_cancel:"Cancel",
 },
 fi:{
 // Exercise names
@@ -456,7 +456,7 @@ home_coming_up:"Seuraavaksi:",home_sessions_left:"treeniä jäljellä",home_sess
 home_next:"SEURAAVA",home_all_days:"Kaikki päivät —",
 // Workout view
 workout_sets_done:"SARJAA TEHTY",workout_finish:"✓ LOPETA TREENI",workout_complete_all:"Tee kaikki sarjat lopettaaksesi",
-workout_quit:"Lopeta kesken",workout_rest:"LEPO",workout_skip:"OHITA",workout_load:"↑ NOSTA",
+workout_quit:"Lopeta kesken",workout_rest:"LEPO",workout_skip:"OHITA",rest_toggle_on:"Laita lepoajastin päälle",rest_toggle_off:"Laita lepoajastin pois",rest_toggled_on:"Lepoajastin päällä ·",rest_toggled_off:"Lepoajastin pois",workout_load:"↑ NOSTA",
 workout_swap:"⇄ Vaihda",workout_sets:"sarjaa",workout_reps:"toistoa",workout_last:"Edellinen:",workout_try:"→ kokeile",
 workout_col_reps:"Toistot ↕",workout_col_set:"#",workout_col_kg:"kg",
 workout_hint_edit:"Tuplanapauta tehdyn sarjan ✓ muokataksesi",workout_swap_title:"Vaihda liike",
@@ -492,7 +492,7 @@ settings_how_7:"Lopeta kesken",settings_how_7b:"tallentaa tehdyt sarjat historia
 settings_how_8:"Tämä kuvake treenin yläpalkissa",settings_how_8b:"avaa levytankolaskurin — syötä kokonaispaino, niin näet mitkä levyt ladata puolelle.",
 history_delete:"Poista",history_delete_confirm:"Poistetaanko tämä treeni historiasta?",
 chart_title:"Kehitys",chart_no_data:"Ei vielä tarpeeksi dataa",
-settings_export:"Vie historia (CSV)",settings_import:"Tuo historia (CSV)",settings_import_done:"Tuotiin",settings_import_sessions:"treeniä",settings_import_error:"Virheellinen CSV-tiedosto",settings_export_import:"Vienti / Tuonti",
+settings_export:"Vie historia (CSV)",settings_import:"Tuo historia (CSV)",settings_import_done:"Tuotiin",settings_import_sessions:"treeniä",settings_import_error:"Virheellinen CSV-tiedosto",settings_import_dupes:"oli jo historiassa, ohitettiin",settings_export_import:"Vienti / Tuonti",
 // Onboarding view
 ob_tagline:"Sinun salisi. Sinun sääntösi.",ob_subtitle:"Aseta treeniohjelma kahdella napautuksella.",
 ob_freq:"Montako päivää viikossa?",ob_iam:"Olen",ob_full_body:"Koko keho",ob_upper_lower:"Ylä/ala",
@@ -500,7 +500,7 @@ ob_ppl:"PPL + Y/A",ob_male:"Mies",ob_female:"Nainen",ob_start:"ALOITETAAN →",
 ob_change_later:"Voit muuttaa tämän milloin tahansa Asetuksista.",
 // Quit modal
 quit_title:"Lopeta treeni?",quit_save_info:"Tehdyt sarjat tallennetaan historiaasi.",
-quit_confirm:"JOO, LOPETAN",quit_keep:"JATKAN 💪",
+quit_confirm:"JOO, LOPETAN",quit_count_block:"Laske blokkiin",quit_count_block_desc:"Siirtyy seuraavaan päivään. Pois: tallentuu vain historiaan.",quit_keep:"JATKAN 💪",
 // Confirm dialogs
 confirm_reset_profile:"Nollaa profiilisi? Treenihistoria ja painot säilyvät, mutta ohjelma luodaan uudelleen.",
 confirm_clear_1:"Tämä poistaa pysyvästi KAIKEN treenihistorian, tallennetut painot ja asetukset. Oletko varma?",
@@ -544,7 +544,7 @@ bw_title:"Kehonpaino",bw_add:"Tallenna",bw_placeholder:"kg tänään",
 backup_export:"Vie varmuuskopio (JSON)",backup_import:"Tuo varmuuskopio (JSON)",
 backup_desc:"Täysi varmuuskopio: historia, painot, asetukset ja profiili. Data ei poistu laitteeltasi ellet itse jaa tiedostoa.",
 backup_confirm:"Korvataanko nykyiset tiedot varmuuskopiolla? Tämä ylikirjoittaa olemassa olevat tiedot.",
-backup_error:"Virheellinen varmuuskopiotiedosto",
+backup_error:"Virheellinen varmuuskopiotiedosto",backup_offer:"Vinkki: lataa ensin varmuuskopio, niin voit palauttaa tiedot tarvittaessa.",backup_saved:"Varmuuskopio ladattu",backup_proceed:"JATKA",backup_cancel:"Peruuta",
 }
 };
 

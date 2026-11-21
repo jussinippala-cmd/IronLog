@@ -164,3 +164,64 @@ test('dailyPhraseIndex: consecutive days usually differ', () => {
   const d2 = dailyPhraseIndex(new Date(2026, 6, 22), 50);
   assert.notEqual(d1, d2);
 });
+
+const {countBlockSessions, deriveBlockStart} = require('../logic.js');
+const sess = (blockId, iso) => ({blockId, date: iso});
+
+test('countBlockSessions: old-cycle sessions of the same block do not count', () => {
+  const h = [
+    sess('1','2026-09-01T10:00:00Z'), sess('1','2026-09-03T10:00:00Z'),
+    sess('2','2026-09-20T10:00:00Z'),
+    sess('4','2026-11-10T10:00:00Z'),
+    sess('1','2026-11-15T10:00:00Z'),
+  ];
+  const start = Date.parse('2026-11-12T00:00:00Z');
+  assert.equal(countBlockSessions(h, '1', start), 1);
+  assert.equal(countBlockSessions(h, '1', 0), 3);
+});
+
+test('deriveBlockStart: starts after latest program session of another block', () => {
+  const h = [
+    sess('1','2026-09-01T10:00:00Z'),
+    sess('4','2026-11-10T10:00:00Z'),
+    sess('log','2026-11-11T10:00:00Z'),
+    sess('free','2026-11-12T10:00:00Z'),
+    sess('1','2026-11-15T10:00:00Z'),
+  ];
+  const start = deriveBlockStart(h, '1');
+  assert.equal(start, Date.parse('2026-11-10T10:00:00Z'));
+  assert.equal(countBlockSessions(h, '1', start), 1);
+});
+
+test('deriveBlockStart: first cycle → 0 (all sessions count)', () => {
+  assert.equal(deriveBlockStart([sess('1','2026-09-01T10:00:00Z')], '1'), 0);
+  assert.equal(deriveBlockStart([], '1'), 0);
+});
+
+const {parseCSV, sessionImportKey, normalizeDecimal} = require('../logic.js');
+
+test('parseCSV: quotes, commas, doubled quotes and newlines inside fields', () => {
+  const csv = '"a","b"\n"1","say ""hi"", ok"\n"2","line1\nline2"\r\n\n';
+  assert.deepEqual(parseCSV(csv), [['a','b'],['1','say "hi", ok'],['2','line1\nline2']]);
+});
+
+test('parseCSV: unquoted fields and BOM', () => {
+  assert.deepEqual(parseCSV('﻿x,y\n1,2'), [['x','y'],['1','2']]);
+});
+
+test('sessionImportKey: same session → same key', () => {
+  const s = {date:'2026-11-01T10:00:00.000Z', dayLabel:'Full A', blockId:'1'};
+  assert.equal(sessionImportKey(s), sessionImportKey({...s}));
+  assert.notEqual(sessionImportKey(s), sessionImportKey({...s, blockId:'2'}));
+});
+
+test('normalizeDecimal: comma → dot', () => {
+  assert.equal(normalizeDecimal('72,5'), '72.5');
+  assert.equal(normalizeDecimal(' 80 '), '80');
+  assert.equal(normalizeDecimal(''), '');
+});
+
+test('countBlockSessions: uncounted partials are skipped', () => {
+  const h = [{blockId:'1',date:'2026-11-01T10:00:00Z'},{blockId:'1',date:'2026-11-02T10:00:00Z',uncounted:true}];
+  assert.equal(countBlockSessions(h,'1',0), 1);
+});

@@ -48,21 +48,32 @@ function initAndGetBlockIdx(){
   ls.set(SK.blockIdx,0);
   return 0;
 }
+function getBlockStart(blockId){
+  const saved=ls.get(SK.blockStart);
+  if(typeof saved==='number')return saved;
+  const derived=deriveBlockStart(getHistory(),blockId);
+  ls.set(SK.blockStart,derived);
+  return derived;
+}
 function getBlockSessionCount(){
   const idx=initAndGetBlockIdx();
   if(!BLOCKS.length)return 0;
   const blockId=BLOCKS[idx].id;
-  // Count sessions done in current block (by matching blockId)
-  return A.history.filter(h=>h.blockId===blockId).length;
+  // Only sessions since this block became active — blockIds recur every cycle
+  return countBlockSessions(getHistory(),blockId,getBlockStart(blockId));
 }
 function getSessionsUntilSwap(){
   return Math.max(0,sessionsPerBlock()-getBlockSessionCount());
+}
+function setActiveBlock(idx){
+  ls.set(SK.blockIdx,idx);
+  ls.set(SK.blockStart,Date.now());
 }
 function advanceBlockIfNeeded(){
   if(!BLOCKS.length)return 0;
   if(getBlockSessionCount()>=sessionsPerBlock()){
     const next=(initAndGetBlockIdx()+1)%BLOCKS.length;
-    ls.set(SK.blockIdx,next);
+    setActiveBlock(next);
     return next;
   }
   return initAndGetBlockIdx();
@@ -78,6 +89,10 @@ function saveCustomWorkout(name,exerciseIds){
 }
 function deleteCustomWorkout(id){
   ls.set(SK.customWorkouts,getCustomWorkouts().filter(w=>w.id!==id));
+}
+function startCustomWorkout(id){
+  const cw=getCustomWorkouts().find(w=>w.id===id);
+  if(cw)startFreeWorkout(cw.exerciseIds);
 }
 function confirmDeleteCustomWorkout(id){
   const cw=getCustomWorkouts().find(w=>w.id===id);
@@ -260,7 +275,8 @@ function getISOWeekKey(date=new Date()){
   const day=d.getDay();
   d.setDate(d.getDate()+(day===0?-6:1-day));
   d.setHours(0,0,0,0);
-  return`${d.getFullYear()}-W${String(isoWeekNumber(d)).padStart(2,'0')}`;
+  const thu=new Date(d);thu.setDate(d.getDate()+3); // ISO year = year of the week's Thursday
+  return`${thu.getFullYear()}-W${String(isoWeekNumber(d)).padStart(2,'0')}`;
 }
 function getWupState(){
   return{
@@ -297,7 +313,7 @@ function today(){return new Date().toLocaleDateString(getLang()==='fi'?'fi-FI':'
 // ═══════════════════════════════════════════════════════════════════
 const A={
   view:"home",
-  blockIdx:initAndGetBlockIdx(),
+  blockIdx:advanceBlockIfNeeded(),
   activeDayId:getNextDayId(),
   previewBlockIdx:initAndGetBlockIdx(),
   history:getHistory(),
@@ -664,7 +680,7 @@ function markSetDone(exId,idx){
   if(!isNaN(w)&&w>0)saveWeight(exId,w,ex&&ex.libId);
   if(navigator.vibrate)navigator.vibrate(30);
   persistSession();
-  startRest(getRestDuration());
+  if(!allDone())startRest(getRestDuration());
   renderSetRow(exId,idx);
   updateProgress();
   updateFinishBtn();
@@ -692,6 +708,7 @@ function saveEdit(exId,idx){
 function updateKg(exId,idx,val){
   const sets=A.sessionSets[exId];
   if(!sets)return;
+  val=normalizeDecimal(val); // "72,5" from a comma keypad → "72.5"
   sets[idx]={...sets[idx],weight:val};
   // Auto-fill forward to all subsequent undone sets
   for(let i=idx+1;i<sets.length;i++){
@@ -824,6 +841,7 @@ const _ICONS={
   trash:'<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
   check:'<polyline points="20 6 9 17 4 12"/>',
   play:'<path d="M7 4l13 8-13 8z" fill="currentColor" stroke="none"/>',
+  timer:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M9 2h6"/>',
   dumbbell:'<path d="M6.5 6.5l11 11"/><path d="M21 21l-1-1"/><path d="M3 3l1 1"/><path d="M18 22l4-4"/><path d="M2 6l4-4"/><path d="M3 10l7-7"/><path d="M14 21l7-7"/>',
 };
 function icon(name,size=18){return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${_ICONS[name]}</svg>`;}
@@ -857,7 +875,7 @@ function buildSetRowHTML(ex,si,set,prevReps=0){
   let kgCell;
   if(!set.done||isEditing){
     const cls='kg-inp'+(isEditing?' editing':'');
-    kgCell=`<input id="kg-inp-${ex.id}-${si}" class="${cls}" type="number" placeholder="kg" value="${esc(set.weight)}"
+    kgCell=`<input id="kg-inp-${ex.id}-${si}" class="${cls}" type="text" inputmode="decimal" autocomplete="off" placeholder="kg" value="${esc(set.weight)}"
       oninput="updateKg('${ex.id}',${si},this.value)">`;
   }else{
     kgCell=`<div class="kg-display">${esc(set.weight)}kg</div>`;
@@ -923,7 +941,7 @@ function buildExerciseCard(ex,ei){
   const ytBtn=ytUrl?`<a class="yt-btn" href="${ytUrl}" target="_blank" rel="noopener noreferrer" aria-label="${esc(t('yt_aria'))}">${icon('play',10)}</a>`:'';
   const repDisplay=ex.wupTargetReps?(deload?`${ex.wupTargetReps} 📉`:`${ex.wupTargetReps}`):`${ex.repRange[0]}–${ex.repRange[1]}`;
   const weightSuggest=isLogEx?'':(deload?` <span style="color:#e8c55a;font-weight:700">📉 ${Math.round(lastW*0.6*2)/2}kg</span>`:
-    (bump?` <span style="color:#d4a846;font-weight:700">${t('workout_try')} ${Math.round(lastW*1.025*2)/2}kg</span>`:''));
+    (bump?` <span style="color:#d4a846;font-weight:700">${t('workout_try')} ${computeStartWeight(lastW,{bump:true,pct:getProgressionPct()})}kg</span>`:''));
   const lastInfo=lastW>0
     ?`<div class="last-info">${t('workout_last')} <span style="color:#f2f0ea;font-weight:600">${lastW}kg × ~${lastR} ${t('workout_reps')}</span>${weightSuggest}</div>`
     :'';
@@ -1043,7 +1061,7 @@ function openPlateCalc(){
         <div style="font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:20px">${t('plate_title')}</div>
         <button class="btn-back" style="width:44px;height:44px;font-size:20px;display:flex;align-items:center;justify-content:center" onclick="closePlateCalc()">✕</button>
       </div>
-      <input id="plate-total" type="number" inputmode="decimal" class="kg-inp" style="margin-bottom:12px" placeholder="${t('plate_total')}" oninput="updatePlateCalc()">
+      <input id="plate-total" type="text" inputmode="decimal" autocomplete="off" class="kg-inp" style="margin-bottom:12px" placeholder="${t('plate_total')}" oninput="updatePlateCalc()">
       <div id="plate-bars" style="display:flex;gap:6px;margin-bottom:18px">
         ${[20,15,10].map(b=>`<button class="free-pill${b===_plateBar?' active':''}" data-bar="${b}" onclick="selectPlateBar(${b})">${t('plate_bar')} ${b}kg</button>`).join('')}
       </div>
@@ -1192,7 +1210,7 @@ function viewHome(){
       if(!cws.length)return'';
       const listHTML=cws.map(cw=>`
         <div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;">
-          <div style="flex:1;cursor:pointer" onclick="startFreeWorkout(${JSON.stringify(cw.exerciseIds)})">
+          <div style="flex:1;cursor:pointer" onclick="startCustomWorkout('${escJsArg(cw.id)}')">
             <div style="font-weight:600;font-size:14px">▶ ${esc(cw.name)}</div>
             <div style="font-size:11px;color:#9090b0">${cw.exerciseIds.length} ${t('free_exercises')}</div>
           </div>
@@ -1234,6 +1252,7 @@ function viewWorkout(){
       <div id="elapsed-txt" class="hdr-sub">${elapsedLabel()}</div>
     </div>
     <div style="display:flex;gap:8px">
+      ${restToggleBtnHTML()}
       <button style="background:none;border:1px solid #1c1c2e;color:#9090b0;width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center" aria-label="${esc(t('plate_title'))}" onclick="openPlateCalc()">${icon('dumbbell',20)}</button>
       <button style="background:none;border:1px solid #1c1c2e;color:#d4a846;font-weight:700;font-size:18px;width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center" onclick="cancelWorkout()">✕</button>
     </div>
@@ -1404,7 +1423,7 @@ function viewHistory(){
     </div>
     ${A.bwOpen?`
       <div style="display:flex;gap:8px;margin:10px 0 12px">
-        <input id="bw-inp" type="number" inputmode="decimal" step="0.1" class="kg-inp" style="flex:1" placeholder="${t('bw_placeholder')}" value="">
+        <input id="bw-inp" type="text" inputmode="decimal" autocomplete="off" class="kg-inp" style="flex:1" placeholder="${t('bw_placeholder')}" value="">
         <button class="btn-check" style="width:auto;padding:11px 18px" onclick="addBodyweight()">${t('bw_add')}</button>
       </div>
       ${bwLog.length?renderLineChart(bwLog.map(e=>({date:e.date,max:e.kg}))):''}`:''}
@@ -1580,7 +1599,7 @@ function viewProgram(){
   const daysHTML=pb.days.map(day=>{
     let exRows='';
     day.exercises.forEach(ex=>{
-      const lw=getLastWeight(ex.id);
+      const lw=getLastWeight(ex.libId)??getLastWeight(ex.id);
       exRows+=`<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-top:1px solid #1c1c2e">
         <div>
           <div style="font-size:13px;font-weight:600">${esc(t(ex.libId||ex.name))}<span class="mtag">${esc(t('muscle_'+ex.muscle))}</span></div>
@@ -1726,7 +1745,7 @@ function obFinish(){
   _obState.mode=null;
   setWupGoal(_obState.goal);
   reloadBlocks();
-  ls.set(SK.blockIdx,0);
+  setActiveBlock(0);
   A.blockIdx=0;
   A.previewBlockIdx=0;
   A.activeDayId=getNextDayId();
@@ -1749,12 +1768,13 @@ function switchToProgramMode(){
   }
 }
 function resetProfile(){
-  if(!confirm(t('confirm_reset_profile')))return;
+  confirmWithBackup(t('confirm_reset_profile'),doResetProfile);
+}
+function doResetProfile(){
   localStorage.removeItem("il_profile");
   localStorage.removeItem(SK.blockIdx);
+  localStorage.removeItem(SK.blockStart);
   ls.set(SK.nextDay,"A");
-  ls.set(SK.history,[]);
-  A.history=[];
   BLOCKS=[];
   navigate("onboarding");
 }
@@ -1880,7 +1900,7 @@ function setRestTimer(sec){
   saveSetting('restSeconds',sec);
   render();
 }
-function toggleRestTimer(on){
+function toggleRestTimer(on,rerender=true){
   if(on){
     const s=getSettings();
     const prev=s._lastRestSeconds||90;
@@ -1890,7 +1910,31 @@ function toggleRestTimer(on){
     if(s.restSeconds>0)saveSetting('_lastRestSeconds',s.restSeconds);
     saveSetting('restSeconds',0);
   }
-  render();
+  if(rerender)render();
+}
+
+// Workout-header quick toggle — same setting as in Settings, usable mid-session
+function restToggleBtnHTML(){
+  const on=getRestDuration()>0;
+  return`<button id="rest-toggle" style="background:none;border:1px solid ${on?'#d4a84666':'#1c1c2e'};color:${on?'#d4a846':'#55556a'};width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;position:relative"
+    aria-label="${esc(on?t('rest_toggle_off'):t('rest_toggle_on'))}" aria-pressed="${on}" onclick="toggleRestInWorkout()">${icon('timer',20)}${on?'':'<span style="position:absolute;width:26px;height:2px;background:currentColor;transform:rotate(-45deg);border-radius:1px"></span>'}</button>`;
+}
+function toggleRestInWorkout(){
+  const on=getRestDuration()>0;
+  toggleRestTimer(!on,false);
+  if(on)skipRest();
+  const btn=document.getElementById('rest-toggle');
+  if(btn)btn.outerHTML=restToggleBtnHTML();
+  showToast(on?t('rest_toggled_off'):`${t('rest_toggled_on')} ${fmtTime(getRestDuration())}`);
+}
+let _toastTimer=null;
+function showToast(msg){
+  let el=document.getElementById('toast');
+  if(!el){el=document.createElement('div');el.id='toast';el.className='toast';document.body.appendChild(el);}
+  el.textContent=msg;
+  el.classList.add('visible');
+  clearTimeout(_toastTimer);
+  _toastTimer=setTimeout(()=>el.classList.remove('visible'),1800);
 }
 
 function deleteSession(idx){
@@ -1926,26 +1970,26 @@ function importCSV(){
     const reader=new FileReader();
     reader.onload=ev=>{
       try{
-        const lines=ev.target.result.split('\n').filter(l=>l.trim());
-        if(lines.length<2)throw 0;
-        const hdr=lines[0];
+        const rows=parseCSV(ev.target.result);
+        if(rows.length<2||rows[0][0]!=='Date')throw 0;
         const sessions={};
-        for(let i=1;i<lines.length;i++){
-          const cols=[];
-          let m,re=/(".*?"|[^,]*)(,|$)/g;
-          while((m=re.exec(lines[i]))!==null){cols.push(m[1]);if(m[2]==='')break;}
-          const clean=cols.map(c=>c.replace(/^"|"$/g,'').replace(/""/g,'"'));
-          const [date,day,block,exName,setNum,reps,weight,duration,partial,notes]=clean;
+        for(let i=1;i<rows.length;i++){
+          const [date,day,block,exName,setNum,reps,weight,duration,partial,notes]=rows[i];
+          if(!date||!exName)continue;
           const key=date+'|'+day+'|'+block;
           if(!sessions[key])sessions[key]={id:Date.now()+i,date,dayId:day,dayLabel:day,blockId:block,blockLabel:block,
             duration:parseInt(duration)||0,partial:partial==='yes',notes:notes||'',exercises:{}};
           if(!sessions[key].exercises[exName])sessions[key].exercises[exName]={id:exName,libId:exName,name:exName,muscle:'',sets:[]};
           sessions[key].exercises[exName].sets.push({reps:reps||'',weight:weight||'',done:true});
         }
-        const imported=Object.values(sessions).map(s=>({...s,exercises:Object.values(s.exercises)}));
-        A.history=[...A.history,...imported];
+        // Skip sessions already in history (e.g. the same file imported twice)
+        const existing=new Set(A.history.map(sessionImportKey));
+        const imported=Object.values(sessions).map(s=>({...s,exercises:Object.values(s.exercises)}))
+          .filter(s=>!existing.has(sessionImportKey(s)));
+        A.history=[...A.history,...imported].sort((a,b)=>(Date.parse(a.date)||0)-(Date.parse(b.date)||0));
         ls.set(SK.history,A.history);
-        alert(`${t('settings_import_done')} ${imported.length} ${t('settings_import_sessions')}`);
+        const skipped=Object.keys(sessions).length-imported.length;
+        alert(`${t('settings_import_done')} ${imported.length} ${t('settings_import_sessions')}`+(skipped?` (${skipped} ${t('settings_import_dupes')})`:''));
         render();
       }catch(err){alert(t('settings_import_error'));}
     };
@@ -1979,6 +2023,8 @@ function importJSON(){
         Object.entries(data.storage).forEach(([k,v])=>{
           if(k.startsWith('il_')&&typeof v==='string')localStorage.setItem(k,v);
         });
+        // Older backups have no block start — let it be re-derived from history
+        if(!(SK.blockStart in data.storage))localStorage.removeItem(SK.blockStart);
         location.reload();
       }catch(err){alert(t('backup_error'));}
     };
@@ -1988,8 +2034,31 @@ function importJSON(){
 }
 
 function clearAllData(){
-  if(!confirm(t('confirm_clear_1')))return;
-  if(!confirm(t('confirm_clear_2')))return;
+  confirmWithBackup(t('confirm_clear_1'),()=>{if(confirm(t('confirm_clear_2')))doClearAllData();},true);
+}
+// Confirmation sheet that offers a JSON backup download before a
+// destructive action. Proceeding stays a separate, explicit tap.
+function confirmWithBackup(message,onProceed,danger=false){
+  closeBackupConfirm();
+  const modal=document.createElement('div');
+  modal.className='modal-overlay';
+  modal.id='backup-confirm-modal';
+  modal.innerHTML=`
+    <div class="modal-sheet" style="padding:24px 22px 36px">
+      <div style="font-size:14px;color:#f2f0ea;line-height:1.5;margin-bottom:14px">${esc(message)}</div>
+      <div style="font-size:12px;color:#9090b0;line-height:1.5;margin-bottom:12px">${t('backup_offer')}</div>
+      <button class="btn-ghost" style="margin-bottom:16px;color:#d4a846;border-color:#d4a846" onclick="exportJSON();this.textContent='✓ '+${escJsArg(JSON.stringify(t('backup_saved')))}">${t('backup_export')}</button>
+      <button class="btn-primary" id="backup-proceed" style="margin-bottom:10px${danger?';background:#ff4455':''}">${t('backup_proceed')}</button>
+      <button class="btn-ghost" onclick="closeBackupConfirm()">${t('backup_cancel')}</button>
+    </div>`;
+  document.body.appendChild(modal);
+  modal.querySelector('#backup-proceed').onclick=()=>{closeBackupConfirm();onProceed();};
+}
+function closeBackupConfirm(){
+  const m=document.getElementById('backup-confirm-modal');
+  if(m)m.remove();
+}
+function doClearAllData(){
   localStorage.removeItem(SK.weights);
   localStorage.removeItem(SK.history);
   localStorage.removeItem(SK.nextDay);
@@ -2122,7 +2191,14 @@ function quitWithoutCompleting(){
       <div style="font-size:48px;margin-bottom:12px">🏳️</div>
       <div style="font-family:'Barlow Condensed',sans-serif;font-size:24px;font-weight:900;color:#f2f0ea;margin-bottom:8px">${t('quit_title')}</div>
       <div style="font-size:14px;color:#9090b0;margin-bottom:24px;line-height:1.5">${esc(line)}</div>
-      <div style="font-size:12px;color:#9090b0;margin-bottom:20px">${t('quit_save_info')}</div>
+      <div style="font-size:12px;color:#9090b0;margin-bottom:${isProgramSession()?'14':'20'}px">${t('quit_save_info')}</div>
+      ${isProgramSession()?`<label style="display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;background:#10101a;border:1px solid #1c1c2e;border-radius:12px;padding:12px 14px;margin-bottom:20px;cursor:pointer">
+        <div>
+          <div style="font-size:14px;font-weight:700;color:#f2f0ea">${t('quit_count_block')}</div>
+          <div style="font-size:11px;color:#9090b0;margin-top:2px">${t('quit_count_block_desc')}</div>
+        </div>
+        <span class="toggle"><input type="checkbox" id="quit-count-cb" checked><span class="slider"></span></span>
+      </label>`:''}
       <button class="btn-primary" style="background:#ff4455;margin-bottom:10px" onclick="confirmQuit()">${t('quit_confirm')}</button>
       <button class="btn-ghost" onclick="closeQuit()">${t('quit_keep')}</button>
     </div>`;
@@ -2132,7 +2208,10 @@ function closeQuit(){
   const m=document.getElementById('quit-modal');
   if(m)m.remove();
 }
+function isProgramSession(){return!A.isFreeWorkout&&!A.isLogWorkout;}
 function confirmQuit(){
+  const cb=document.getElementById('quit-count-cb');
+  const countIt=!!(cb&&cb.checked);
   closeQuit();
   // Save partial session
   const isFree=A.isFreeWorkout;
@@ -2146,6 +2225,7 @@ function confirmQuit(){
     dayId:isFree?"free":isLog?"log":A.activeDayId,dayLabel:isFree?t('free_workout_label'):isLog?t('log_workout_label'):day?day.label:'',
     duration:Math.round((Date.now()-A.sessionStart)/60000),
     partial:true,
+    ...(block&&!countIt?{uncounted:true}:{}),
     exercises:A.sessionExercises.map(ex=>({
       id:ex.id,libId:ex.libId,name:ex.name,muscle:ex.muscle,
       sets:(A.sessionSets[ex.id]||[]).filter(s=>s.done).map(s=>({reps:s.reps,weight:s.weight,done:s.done}))
@@ -2154,6 +2234,13 @@ function confirmQuit(){
   if(session.exercises.length>0){
     A.history=[...A.history,session];
     ls.set(SK.history,A.history);
+    // Counted partial: move to the next day and swap block if it's now full
+    if(block&&countIt){
+      advanceDay(A.activeDayId);
+      A.blockIdx=advanceBlockIfNeeded();
+      A.previewBlockIdx=A.blockIdx;
+      A.activeDayId=getNextDayId();
+    }
   }
   clearActiveSession();
   releaseWakeLock();
