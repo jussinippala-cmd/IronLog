@@ -100,6 +100,9 @@ button{font-family:'DM Sans',sans-serif;cursor:pointer}
 /* Reps button */
 .rep-btn{background:#080810;border:1px solid #1c1c2e;border-radius:10px;padding:11px 8px;
   color:#9090b0;font-size:15px;width:100%;text-align:center;font-weight:400}
+.rep-cell{display:flex;width:100%}
+.rep-cell .rep-btn{flex:1;min-width:0;padding-left:4px;padding-right:4px;border-radius:10px 0 0 10px;border-right:none}
+.rep-plus{flex:0 0 36px;background:#14141f;border:1px solid #1c1c2e;border-radius:0 10px 10px 0;color:#d4a846;font-size:18px;font-weight:700;padding:0}
 .rep-btn.has-val{color:#f2f0ea;font-weight:700}
 .rep-btn.editing{border-color:#ee8877}
 .rep-btn.below-min{color:#e05555}

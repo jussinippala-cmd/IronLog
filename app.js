@@ -107,12 +107,17 @@ function advanceDay(cur){
   const idx=dayIds.indexOf(cur);
   ls.set(SK.nextDay,dayIds[(idx+1)%dayIds.length]);
 }
+// Deload sessions are left out: their light weights and high reps say nothing
+// about the working weight or whether it should go up.
 function getExerciseHistory(id,libId){
-  return getHistory().map(s=>s.exercises&&s.exercises.find(e=>e.id===id||(libId&&e.libId===libId))).filter(Boolean).slice(-5);
+  return getHistory().filter(s=>!s.deload).map(s=>s.exercises&&s.exercises.find(e=>e.id===id||(libId&&e.libId===libId))).filter(Boolean).slice(-5);
 }
-function shouldIncrease(id,topRep,libId){
+function shouldIncrease(id,repRange,libId){
   const h=getExerciseHistory(id,libId);
-  return h.length>0&&h[h.length-1].sets.every(s=>parseInt(s.reps)>=topRep);
+  if(!h.length)return false;
+  const last=h[h.length-1];
+  const need=progressionReps(last.target,repRange);
+  return last.sets.length>0&&last.sets.every(s=>parseInt(s.reps)>=need);
 }
 function getExercisesWithHistory(){
   const seen=new Map();
@@ -278,31 +283,31 @@ function getISOWeekKey(date=new Date()){
   const thu=new Date(d);thu.setDate(d.getDate()+3); // ISO year = year of the week's Thursday
   return`${thu.getFullYear()}-W${String(isoWeekNumber(d)).padStart(2,'0')}`;
 }
-function getWupState(){
+function getWupState(date=new Date()){
+  const week=parseInt(localStorage.getItem(SK.wupWeek))||1;
   return{
     goal:localStorage.getItem(SK.wupGoal)||"hypertrophy",
-    week:parseInt(localStorage.getItem(SK.wupWeek))||1,
-    anchor:localStorage.getItem(SK.wupAnchor)||getISOWeekKey()
+    week:effectiveWupWeek(week,localStorage.getItem(SK.wupAnchor),getISOWeekKey(date))
   };
 }
 function isDeloadWeek(){return getWupState().week===4;}
 function setWupGoal(goal){
   localStorage.setItem(SK.wupGoal,goal);
   localStorage.setItem(SK.wupWeek,"1");
-  localStorage.setItem(SK.wupAnchor,getISOWeekKey());
+  // No anchor until the first session: choosing a goal on Sunday must not
+  // make Monday's first session week 2.
+  localStorage.removeItem(SK.wupAnchor);
 }
 function applyWupToExercises(exercises){
   const{goal,week}=getWupState();
   return exercises.map(ex=>({...ex,wupTargetReps:getWeekReps(ex.repRange,week,goal)}));
 }
-function maybeAdvanceWupWeek(){
-  const{week,anchor}=getWupState();
-  const current=getISOWeekKey();
-  if(current!==anchor){
-    const next=(week%4)+1;
-    localStorage.setItem(SK.wupWeek,String(next));
-    localStorage.setItem(SK.wupAnchor,current);
-  }
+// Record that a counted session was done in its week. Uses the start time, so a
+// workout that runs past Sunday midnight belongs to the week it began in.
+function commitWupWeek(startMs){
+  const date=new Date(startMs||Date.now());
+  localStorage.setItem(SK.wupWeek,String(getWupState(date).week));
+  localStorage.setItem(SK.wupAnchor,getISOWeekKey(date));
 }
 function fmtTime(s){return`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;}
 function fmtDate(iso){return new Date(iso).toLocaleDateString(getLang()==='fi'?'fi-FI':'en-GB',{day:'numeric',month:'short'});}
@@ -328,6 +333,7 @@ const A={
   freeFilter:"All",
   isFreeWorkout:false,
   isLogWorkout:false,
+  sessionDeload:false, // fixed when the session starts
   swapTarget:null,
   prOpen:false,
   weeklyOpen:false,
@@ -472,12 +478,17 @@ document.addEventListener('visibilitychange',()=>{
 // ═══════════════════════════════════════════════════════════════════
 function startWeightFor(ex){
   const lw=getLastWeight(ex.libId)??getLastWeight(ex.id);
+  ex.baseWeight=lw; // working weight before this session, see rememberWeight
   return computeStartWeight(lw,{
-    deload:isDeloadWeek(),
+    deload:A.sessionDeload,
     failStreak:getFailStreak(ex.libId||ex.id),
-    bump:shouldIncrease(ex.id,ex.repRange[1],ex.libId),
+    bump:shouldIncrease(ex.id,ex.repRange,ex.libId),
     pct:getProgressionPct()
   });
+}
+function rememberWeight(ex,exId,w){
+  if(isNaN(w)||w<=0)return;
+  saveWeight(exId,workingWeightAfterSet(w,{deload:A.sessionDeload,base:ex&&ex.baseWeight}),ex&&ex.libId);
 }
 function buildInitialSets(exercises){
   const init={};
@@ -493,7 +504,7 @@ function persistSession(){
   if(!A.sessionStart)return;
   ls.set(SK.activeSession,{
     exercises:A.sessionExercises,sets:A.sessionSets,start:A.sessionStart,
-    dayId:A.activeDayId,blockIdx:A.blockIdx,isFree:A.isFreeWorkout,isLog:A.isLogWorkout
+    dayId:A.activeDayId,blockIdx:A.blockIdx,isFree:A.isFreeWorkout,isLog:A.isLogWorkout,deload:A.sessionDeload
   });
 }
 function clearActiveSession(){try{localStorage.removeItem(SK.activeSession);}catch{}}
@@ -507,6 +518,7 @@ function restoreSession(){
   A.activeDayId=s.dayId||A.activeDayId;
   A.isFreeWorkout=!!s.isFree;
   A.isLogWorkout=!!s.isLog;
+  A.sessionDeload=s.deload!==undefined?!!s.deload:(!s.isLog&&isDeloadWeek());
   A.elapsed=Math.floor((Date.now()-s.start)/1000);
   startElapsed();
   requestWakeLock();
@@ -518,6 +530,7 @@ function startWorkout(dayId,block){
   block=block||BLOCKS[A.blockIdx];
   const day=block.days.find(d=>d.id===dayId);
   A.activeDayId=dayId;
+  A.sessionDeload=isDeloadWeek();
   A.sessionExercises=applyWupToExercises(day.exercises.map(e=>({...e})));
   A.sessionSets=buildInitialSets(A.sessionExercises);
   A.sessionStart=Date.now();
@@ -551,6 +564,7 @@ function setFreeFilter(muscle){
 }
 function startFreeWorkout(exerciseIds){
   if(!exerciseIds||!exerciseIds.length)return;
+  A.sessionDeload=isDeloadWeek();
   A.sessionExercises=applyWupToExercises(exerciseIds.map(libId=>Ex(0,libId)).filter(Boolean));
   A.sessionSets=buildInitialSets(A.sessionExercises);
   A.sessionStart=Date.now();
@@ -567,6 +581,7 @@ function startFreeWorkout(exerciseIds){
 }
 // ── Log-only mode: no program, freely typed exercises ──
 function startLogWorkout(){
+  A.sessionDeload=false;
   A.sessionExercises=[];
   A.sessionSets={};
   A.sessionStart=Date.now();
@@ -655,7 +670,16 @@ function cycleReps(exId,idx,repRange,wupTarget=null){
   const current=sets[idx].reps?parseInt(sets[idx].reps):NaN;
   const[lo]=repRange;
   const hi=wupTarget!==null?wupTarget:repRange[1];
-  const next=nextCycleReps(current,lo,hi);
+  setReps(exId,idx,nextCycleReps(current,lo,hi),lo);
+}
+// "+" next to the rep number: log more reps than the target asked for
+function addRep(exId,idx,repRange,wupTarget=null){
+  const sets=A.sessionSets[exId];
+  if(!sets)return;
+  setReps(exId,idx,moreReps(parseInt(sets[idx].reps),wupTarget!==null?wupTarget:repRange[1]),repRange[0]);
+}
+function setReps(exId,idx,next,lo){
+  const sets=A.sessionSets[exId];
   sets[idx]={...sets[idx],reps:String(next)};
   // Only re-render the specific rep button to avoid full page flicker
   const btn=document.getElementById(`rep-btn-${exId}-${idx}`);
@@ -677,7 +701,7 @@ function markSetDone(exId,idx){
   const w=parseFloat(sets[idx].weight);
   const ex=A.sessionExercises.find(e=>e.id===exId);
   sets[idx]={...sets[idx],done:true,editing:false};
-  if(!isNaN(w)&&w>0)saveWeight(exId,w,ex&&ex.libId);
+  rememberWeight(ex,exId,w);
   if(navigator.vibrate)navigator.vibrate(30);
   persistSession();
   if(!allDone())startRest(getRestDuration());
@@ -697,7 +721,7 @@ function saveEdit(exId,idx){
   if(!set.reps)return;
   const w=parseFloat(set.weight);
   const ex=A.sessionExercises.find(e=>e.id===exId);
-  if(!isNaN(w)&&w>0)saveWeight(exId,w,ex&&ex.libId);
+  rememberWeight(ex,exId,w);
   A.sessionSets[exId][idx]={...set,done:true,editing:false};
   persistSession();
   renderSetRow(exId,idx);
@@ -734,8 +758,10 @@ function finishWorkout(){
     dayId:isFree?"free":isLog?"log":A.activeDayId,
     dayLabel:isFree?t('free_workout_label'):isLog?t('log_workout_label'):(block.days.find(d=>d.id===A.activeDayId)||{label:A.activeDayId}).label,
     duration:Math.round((Date.now()-A.sessionStart)/60000),
+    ...(A.sessionDeload?{deload:true}:{}),
     exercises:A.sessionExercises.map(ex=>({
       id:ex.id,libId:ex.libId,name:ex.name,muscle:ex.muscle,
+      ...(ex.wupTargetReps?{target:ex.wupTargetReps}:{}),
       sets:(A.sessionSets[ex.id]||[]).map(s=>({reps:s.reps,weight:s.weight,done:s.done}))
     }))
   };
@@ -757,7 +783,7 @@ function finishWorkout(){
     navigate("complete");
     return;
   }
-  A.sessionExercises.forEach(ex=>{
+  if(!session.deload)A.sessionExercises.forEach(ex=>{
     const sets=A.sessionSets[ex.id]||[];
     const targetReps=ex.wupTargetReps||ex.repRange[1];
     const succeeded=sets.length>0&&sets.every(s=>parseInt(s.reps)>=targetReps);
@@ -767,7 +793,7 @@ function finishWorkout(){
   A.blockIdx=advanceBlockIfNeeded();
   A.previewBlockIdx=A.blockIdx;
   A.activeDayId=getNextDayId();
-  maybeAdvanceWupWeek();
+  commitWupWeek(A.sessionStart);
   navigate("complete");
 }
 
@@ -866,7 +892,7 @@ function buildSetRowHTML(ex,si,set,prevReps=0){
     const prevHint=(!set.done&&prevReps>0&&prevReps<ex.repRange[0])
       ?`<span style="display:block;font-size:9px;color:#e05555;margin-top:2px;line-height:1">${t('reps_prev_low')} ${prevReps}</span>`
       :'';
-    repsCell=`<div style="display:flex;flex-direction:column;align-items:center"><button id="rep-btn-${ex.id}-${si}" class="${cls}" onclick="cycleReps('${ex.id}',${si},[${ex.repRange}],${targetReps!==null?targetReps:'null'})">${repLabel}</button>${prevHint}</div>`;
+    repsCell=`<div style="display:flex;flex-direction:column;align-items:center"><div class="rep-cell"><button id="rep-btn-${ex.id}-${si}" class="${cls}" onclick="cycleReps('${ex.id}',${si},[${ex.repRange}],${targetReps!==null?targetReps:'null'})">${repLabel}</button><button class="rep-plus" aria-label="${esc(t('reps_more'))}" onclick="addRep('${ex.id}',${si},[${ex.repRange}],${targetReps!==null?targetReps:'null'})">+</button></div>${prevHint}</div>`;
   }else{
     repsCell=`<div class="rep-display${isBelowMin?' below-min':''}">${esc(set.reps)}</div>`;
   }
@@ -923,14 +949,14 @@ function buildExerciseCard(ex,ei){
   const sets=A.sessionSets[ex.id]||[];
   const exDone=sets.length>0&&sets.every(s=>s.done);
   const isLogEx=!ex.libId&&A.isLogWorkout;
-  const bump=!isLogEx&&shouldIncrease(ex.id,ex.repRange[1],ex.libId);
+  const bump=!isLogEx&&shouldIncrease(ex.id,ex.repRange,ex.libId);
   const prev=getExerciseHistory(ex.id,ex.libId);
   const lastS=prev.length?prev[prev.length-1]:null;
   const wts=lastS?lastS.sets.map(s=>parseFloat(s.weight)||0).filter(w=>w>0):[];
   const lastW=wts.length?Math.max(...wts):0;
   const lastR=lastS&&lastS.sets.length?Math.round(lastS.sets.reduce((a,s)=>a+(parseInt(s.reps)||0),0)/lastS.sets.length):0;
 
-  const deload=!isLogEx&&isDeloadWeek();
+  const deload=!isLogEx&&A.sessionDeload;
   const bumpBadge=bump&&!exDone&&!deload?`<span class="badge" style="background:#d4a84622;color:#d4a846">${t('workout_load')}</span>`:
     deload&&!exDone?`<span class="badge" style="background:#e8c55a22;color:#e8c55a">📉 ${t('wup_deload_label')}</span>`:'';
   const swapBtn=(isLogEx||exDone)?'':`<button class="btn-swap" onclick="openSwap('${ex.id}','${ex.muscle}')">${t('workout_swap')}</button>`;
@@ -1154,7 +1180,7 @@ function viewHome(){
 
   const pillsHTML=nextDay.exercises.map(ex=>{
     const lw=getLastWeight(ex.libId)??getLastWeight(ex.id);
-    const bump=shouldIncrease(ex.id,ex.repRange[1],ex.libId);
+    const bump=shouldIncrease(ex.id,ex.repRange,ex.libId);
     return`<span class="ex-pill"><span style="font-size:12px;color:#f2f0ea">${esc(t(ex.libId||ex.name))}</span>${lw?`<span style="font-size:12px;font-weight:700;color:${bump?'#d4a846':'#9090b0'}">${bump?'↑':''}${lw}kg</span>`:''}</span>`;
   }).join('');
 
@@ -1244,7 +1270,7 @@ function viewWorkout(){
   const pct=total?Math.round(done/total*100):0;
   const isDone=allDone();
   const someStarted=done>0&&!isDone;
-  const deloadBanner=(!A.isLogWorkout&&isDeloadWeek())?`<div style="background:#1a1810;border:1px solid #e8c55a44;border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:13px;color:#e8c55a">📉 <strong>${t('wup_deload_week')}</strong> — ${t('wup_deload_desc')}</div>`:'';
+  const deloadBanner=(!A.isLogWorkout&&A.sessionDeload)?`<div style="background:#1a1810;border:1px solid #e8c55a44;border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:13px;color:#e8c55a">📉 <strong>${t('wup_deload_week')}</strong> — ${t('wup_deload_desc')}</div>`:'';
   return`
   <div id="workout-hdr" class="hdr" style="padding-top:48px">
     <div>
@@ -2226,8 +2252,10 @@ function confirmQuit(){
     duration:Math.round((Date.now()-A.sessionStart)/60000),
     partial:true,
     ...(block&&!countIt?{uncounted:true}:{}),
+    ...(A.sessionDeload?{deload:true}:{}),
     exercises:A.sessionExercises.map(ex=>({
       id:ex.id,libId:ex.libId,name:ex.name,muscle:ex.muscle,
+      ...(ex.wupTargetReps?{target:ex.wupTargetReps}:{}),
       sets:(A.sessionSets[ex.id]||[]).filter(s=>s.done).map(s=>({reps:s.reps,weight:s.weight,done:s.done}))
     })).filter(ex=>ex.sets.length>0)
   };
@@ -2240,6 +2268,7 @@ function confirmQuit(){
       A.blockIdx=advanceBlockIfNeeded();
       A.previewBlockIdx=A.blockIdx;
       A.activeDayId=getNextDayId();
+      commitWupWeek(A.sessionStart);
     }
   }
   clearActiveSession();
@@ -2330,7 +2359,7 @@ function confirmFreeWorkout(){
     s.blockLabel=wantsCount?BLOCKS[A.blockIdx].label:"Free";
     A.history=[...A.history,s];
     ls.set(SK.history,A.history);
-    A.sessionExercises.forEach(ex=>{
+    if(!s.deload)A.sessionExercises.forEach(ex=>{
       const sets=A.sessionSets[ex.id]||[];
       const targetReps=ex.wupTargetReps||ex.repRange[1];
       const succeeded=sets.length>0&&sets.every(s=>parseInt(s.reps)>=targetReps);
@@ -2346,7 +2375,7 @@ function confirmFreeWorkout(){
     A.blockIdx=advanceBlockIfNeeded();
     A.previewBlockIdx=A.blockIdx;
     A.activeDayId=getNextDayId();
-    maybeAdvanceWupWeek();
+    commitWupWeek(A.sessionStart);
   }
   A.isFreeWorkout=false;
   navigate("complete");

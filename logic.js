@@ -25,6 +25,29 @@ function getWeekReps(repRange,weekInCycle,goal){
   return Math.max(1,tbl[weekInCycle-1]||hi);
 }
 
+// Cycle week (1-4) in effect now. `anchor` is the ISO week of the last counted
+// session; the first time we look in a newer week, the cycle is one step on.
+// Derived instead of advanced afterwards, so the week's first session already
+// uses the right week. Skipped calendar weeks still move the cycle only once.
+function effectiveWupWeek(week,anchor,currentKey){
+  return anchor&&anchor!==currentKey?(week%4)+1:week;
+}
+
+// Reps every set needs before the weight goes up: the reps the session asked
+// for, kept inside the exercise's current rep range (ranges differ by block).
+// History saved before targets were stored falls back to the top of the range.
+function progressionReps(target,repRange){
+  const[lo,hi]=repRange;
+  return target?Math.max(lo,Math.min(target,hi)):hi;
+}
+
+// Working weight to remember after a set. A deload set never lowers it: `base`
+// (the working weight when the session began) stands unless a heavier weight
+// was lifted or there was no earlier weight at all.
+function workingWeightAfterSet(weight,{deload=false,base=null}={}){
+  return deload&&base?Math.max(base,weight):weight;
+}
+
 // Whether the rest-over alert should still fire, given how late it was noticed (ms).
 // Overdue exceeds a few seconds only when the page was suspended (phone locked /
 // app backgrounded) and just woke up — alert then too, but drop absurdly stale ones.
@@ -66,6 +89,12 @@ function nextCycleReps(current,lo,hi){
   const floor=Math.max(lo-2,1);
   if(current===null||Number.isNaN(current)||current<=floor)return hi;
   return current-1;
+}
+
+// Next value for the "+" button: one more rep than shown, starting from the
+// target, so sets that beat the target can be logged.
+function moreReps(current,hi){
+  return Math.min((Number.isFinite(current)?current:hi)+1,100);
 }
 
 // Which item of a rotating list to show today — stable all day, changes
@@ -143,5 +172,5 @@ function plateBreakdown(total,barWeight,plateSizes){
 }
 
 if(typeof module!=='undefined'&&module.exports){
-  module.exports={roundToHalf,computeStartWeight,getWeekReps,est1RM,plateBreakdown,shouldRestAlert,isoWeekNumber,tipLeft,matchExerciseNames,exerciseKey,nextCycleReps,dailyPhraseIndex,countBlockSessions,deriveBlockStart,parseCSV,sessionImportKey,normalizeDecimal};
+  module.exports={roundToHalf,computeStartWeight,getWeekReps,est1RM,plateBreakdown,shouldRestAlert,isoWeekNumber,tipLeft,matchExerciseNames,exerciseKey,nextCycleReps,moreReps,effectiveWupWeek,progressionReps,workingWeightAfterSet,dailyPhraseIndex,countBlockSessions,deriveBlockStart,parseCSV,sessionImportKey,normalizeDecimal};
 }

@@ -225,3 +225,32 @@ test('countBlockSessions: uncounted partials are skipped', () => {
   const h = [{blockId:'1',date:'2026-11-01T10:00:00Z'},{blockId:'1',date:'2026-11-02T10:00:00Z',uncounted:true}];
   assert.equal(countBlockSessions(h,'1',0), 1);
 });
+
+const {effectiveWupWeek, progressionReps, workingWeightAfterSet, moreReps} = require('../logic.js');
+
+test('effectiveWupWeek: the first session of a new week is already on the next step', () => {
+  assert.equal(effectiveWupWeek(3, '2027-W03', '2027-W03'), 3);
+  assert.equal(effectiveWupWeek(3, '2027-W03', '2027-W04'), 4);
+  assert.equal(effectiveWupWeek(4, '2027-W04', '2027-W05'), 1);
+});
+test('effectiveWupWeek: skipped weeks move one step, no anchor stays put', () => {
+  assert.equal(effectiveWupWeek(2, '2027-W03', '2027-W09'), 3);
+  assert.equal(effectiveWupWeek(1, null, '2027-W09'), 1);
+});
+test('progressionReps: hitting the target is enough, inside the current range', () => {
+  assert.equal(progressionReps(8, [6, 10]), 8);   // strength week 1
+  assert.equal(progressionReps(12, [6, 10]), 10); // above-range target
+  assert.equal(progressionReps(6, [15, 20]), 15); // last block was heavier
+  assert.equal(progressionReps(undefined, [6, 10]), 10); // old history
+});
+test('workingWeightAfterSet: deload never lowers the working weight', () => {
+  assert.equal(workingWeightAfterSet(63, {deload: true, base: 105}), 105);
+  assert.equal(workingWeightAfterSet(110, {deload: true, base: 105}), 110);
+  assert.equal(workingWeightAfterSet(40, {deload: true, base: null}), 40);
+  assert.equal(workingWeightAfterSet(100, {deload: false, base: 105}), 100);
+});
+test('moreReps goes past the target', () => {
+  assert.equal(moreReps(NaN, 8), 9);
+  assert.equal(moreReps(9, 8), 10);
+  assert.equal(moreReps(100, 8), 100);
+});
