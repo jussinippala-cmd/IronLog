@@ -303,6 +303,11 @@ body::after{bottom:0;height:env(safe-area-inset-bottom,0px)}
 .field.check span{margin:0}
 .field.check input{width:22px;height:22px;accent-color:#d4a846}
 
+/* Program page: weight and the figure that opens the instructions; 48 px to tap without a taller row */
+.prog-end{display:flex;align-items:center;flex-shrink:0;font-size:13px;font-weight:700;color:#d4a846}
+.prog-how{width:48px;height:48px;margin:-7px -12px -7px 0;display:flex;align-items:center;justify-content:center;background:none;border:0;color:#d4a846}
+.prog-how:active{opacity:.6}
+
 /* Movement animation */
 .demo-video{display:block;width:100%;aspect-ratio:1;border-radius:14px;background:#0c0c18;margin-bottom:12px}
 .demo-mus{display:flex;align-items:baseline;gap:8px;font-size:14px;color:#9090b0;margin-bottom:6px}

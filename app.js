@@ -182,6 +182,17 @@ function advanceDay(cur){
   const idx=dayIds.indexOf(cur);
   ls.set(SK.nextDay,dayIds[(idx+1)%dayIds.length]);
 }
+// Put the turn right after a workout was deleted (`deleted`), and at launch: up to
+// version 1.0.4 a deleted workout kept its turn, so the day before it came up again.
+function resyncNextDay(deleted=null){
+  if(!BLOCKS.length)return;
+  const block=BLOCKS[initAndGetBlockIdx()],ids=block.days.map(d=>d.id),start=getBlockStart(block.id);
+  let next=nextDayFromHistory(getHistory(),ids,block.id,start);
+  // The block's only workout was deleted: its turn is open again
+  if(!next&&deleted&&countBlockSessions([deleted],block.id,start))
+    next=ids.includes(deleted.dayId)?deleted.dayId:ids[(ids.indexOf(getNextDayId())+ids.length-1)%ids.length];
+  if(next&&next!==getNextDayId())ls.set(SK.nextDay,next);
+}
 // Deload sessions are left out: their light weights and high reps say nothing
 // about the working weight or whether it should go up.
 function getExerciseHistory(id,libId){
@@ -350,6 +361,8 @@ function commitWupWeek(startMs){
 function fmtTime(s){return`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;}
 function fmtDate(iso){return new Date(iso).toLocaleDateString(getLang()==='fi'?'fi-FI':'en-GB',{day:'numeric',month:'short'});}
 function today(){return new Date().toLocaleDateString(getLang()==='fi'?'fi-FI':'en-GB',{weekday:'short',day:'numeric',month:'short'});}
+
+resyncNextDay();
 
 // ═══════════════════════════════════════════════════════════════════
 // APP STATE  (single mutable object — we call render() after changes)
@@ -2006,7 +2019,7 @@ function viewProgram(){
           <div style="font-size:13px;font-weight:600">${esc(exTitle(ex))}<span class="mtag">${esc(t('muscle_'+ex.muscle))}</span></div>
           <div style="font-size:12px;color:#9090b0">${ex.sets} ${t('workout_sets')} · ${ex.repRange[0]}–${ex.repRange[1]} ${t('workout_reps')}</div>
         </div>
-        ${lw?`<div style="font-size:13px;font-weight:700;color:#d4a846">${W(lw)}</div>`:''}
+        <div class="prog-end">${lw?W(lw):''}${ANIMATIONS[ex.libId]?`<button class="prog-how" aria-label="${esc(t('demo_aria')+': '+exTitle(ex))}" onclick="openDemo('${ex.libId}')">${icon('figure',22)}</button>`:''}</div>
       </div>`;
     });
     return`<div class="card" style="margin-bottom:10px">
@@ -2256,6 +2269,8 @@ async function deleteSession(idx){
   const[old]=A.history.splice(idx,1);
   ls.set(SK.history,A.history);
   resyncWeights(old);
+  resyncNextDay(old);
+  A.activeDayId=getNextDayId();
   syncReminders();
   A._openSessions.clear();
   A._openHistEx.clear();
@@ -2473,6 +2488,7 @@ async function cancelWorkout(){
     A.sessionStart=null;
     A.isFreeWorkout=false;
     A.isLogWorkout=false;
+    A.activeDayId=getNextDayId(); // only opened, not done: the suggestion stays
     navigate("home");
   }
 }
@@ -2576,6 +2592,7 @@ function confirmQuit(){
   A.sessionStart=null;
   A.isFreeWorkout=false;
   A.isLogWorkout=false;
+  A.activeDayId=getNextDayId(); // not counted: the suggestion stays
   navigate("home");
 }
 

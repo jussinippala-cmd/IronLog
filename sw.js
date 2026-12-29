@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rautaloki-v21';
+const CACHE_NAME = 'rautaloki-v22';
 // Exercise videos are kept over app updates. Raise this when a video changes.
 const VIDEO_CACHE = 'rautaloki-videot-v1';
 const ASSETS = [

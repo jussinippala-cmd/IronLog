@@ -547,3 +547,18 @@ test('setState: only the next undone set is ready, and a weight is enough', () =
   assert.equal(repsToLog([s('60', '10', true), s('60')], 1, null), 10);
   assert.equal(setState([s('60', '10', true), s('60')], 1, null), 'ok');
 });
+
+test('nextDayFromHistory: the day after the latest counted workout of the block', () => {
+  const {nextDayFromHistory: f} = require('../logic.js');
+  const h = (day, dayId, more) => ({date: `2026-01-0${day}T10:00:00Z`, blockId: 1, dayId, ...more});
+  const ids = ['A', 'B', 'C'];
+  assert.equal(f([], ids, 1, 0), null);
+  assert.equal(f([h(1, 'A')], ids, 1, 0), 'B');
+  assert.equal(f([h(2, 'C'), h(1, 'A')], ids, 1, 0), 'A');
+  assert.equal(f([h(1, 'A'), h(2, 'B', {uncounted: true}), h(3, 'free', {blockId: 'free'})], ids, 1, 0), 'B');
+  assert.equal(f([h(1, 'A'), h(2, 'free')], ids, 1, 0), 'C');
+  assert.equal(f([h(1, 'free')], ids, 1, 0), null);
+  assert.equal(f([h(1, 'A'), h(2, 'Full Body B')], ids, 1, 0), null);
+  assert.equal(f([h(1, 'A')], ids, 1, Date.parse('2026-01-02')), null);
+  assert.equal(f([h(1, 'A', {blockId: 2})], ids, 1, 0), null);
+});

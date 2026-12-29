@@ -238,6 +238,14 @@ function sessionTime(s){const t=Date.parse(s&&s.date);return Number.isNaN(t)?0:t
 function countBlockSessions(history,blockId,startMs){
   return (history||[]).filter(h=>h.blockId===blockId&&!h.uncounted&&sessionTime(h)>(startMs||0)).length;
 }
+// The program day whose turn it is, from the block's counted sessions. null = history
+// can't tell: nothing counted yet, or only free workouts and rows imported from CSV.
+function nextDayFromHistory(history,dayIds,blockId,startMs){
+  const step=id=>dayIds[(dayIds.indexOf(id)+1)%dayIds.length];
+  return (history||[]).filter(h=>h.blockId===blockId&&!h.uncounted&&sessionTime(h)>(startMs||0))
+    .sort((a,b)=>sessionTime(a)-sessionTime(b))
+    .reduce((next,h)=>dayIds.includes(h.dayId)?step(h.dayId):h.dayId==='free'&&next?step(next):null,null);
+}
 // Migration for data saved before a block start was stored: the current
 // block began right after the most recent program session of another block.
 function deriveBlockStart(history,blockId){
@@ -425,5 +433,5 @@ function plateLayout(plates,sizes,sleeve){
 }
 
 if(typeof module!=='undefined'&&module.exports){
-  module.exports={toUnit,weightNum,weightText,typedToKg,weightField,bestEst1RM,warmupSets,reminderTimes,matchesSearch,WEIGHT_STEP,computeStartWeight,getWeekReps,est1RM,plateBreakdown,plateLayout,shouldRestAlert,isoWeekNumber,heatmapWeeks,tipLeft,matchExerciseNames,exerciseKey,exerciseSummaries,nextCycleReps,moreReps,lessReps,repsToLog,setState,effectiveWupWeek,progressionReps,workingWeightAfterSet,dailyPhraseIndex,countBlockSessions,deriveBlockStart,parseCSV,sessionImportKey,normalizeDecimal,scaleWeightForReps,nextFailStreak,topWeight,isBetterSet,earnedIncrease,parseWeight,localDateKey,linkExercise,sanitizeStorage,cleanValue};
+  module.exports={toUnit,weightNum,weightText,typedToKg,weightField,bestEst1RM,warmupSets,reminderTimes,matchesSearch,WEIGHT_STEP,computeStartWeight,getWeekReps,est1RM,plateBreakdown,plateLayout,shouldRestAlert,isoWeekNumber,heatmapWeeks,tipLeft,matchExerciseNames,exerciseKey,exerciseSummaries,nextCycleReps,moreReps,lessReps,repsToLog,setState,effectiveWupWeek,progressionReps,workingWeightAfterSet,dailyPhraseIndex,countBlockSessions,nextDayFromHistory,deriveBlockStart,parseCSV,sessionImportKey,normalizeDecimal,scaleWeightForReps,nextFailStreak,topWeight,isBetterSet,earnedIncrease,parseWeight,localDateKey,linkExercise,sanitizeStorage,cleanValue};
 }
