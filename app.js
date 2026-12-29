@@ -670,13 +670,38 @@ function cycleReps(exId,idx,repRange,wupTarget=null){
   const current=sets[idx].reps?parseInt(sets[idx].reps):NaN;
   const[lo]=repRange;
   const hi=wupTarget!==null?wupTarget:repRange[1];
-  setReps(exId,idx,nextCycleReps(current,lo,hi),lo);
+  // The first tap picks the number already shown, the next ones count down
+  const shown=Number.isNaN(current)?shownReps(exId,idx):null;
+  setReps(exId,idx,shown||nextCycleReps(current,lo,hi),lo);
 }
 // "+" next to the rep number: log more reps than the target asked for
 function addRep(exId,idx,repRange,wupTarget=null){
   const sets=A.sessionSets[exId];
   if(!sets)return;
-  setReps(exId,idx,moreReps(parseInt(sets[idx].reps),wupTarget!==null?wupTarget:repRange[1]),repRange[0]);
+  setReps(exId,idx,moreReps(shownReps(exId,idx),wupTarget!==null?wupTarget:repRange[1]),repRange[0]);
+}
+// "−" before the rep number: fell short of the target
+function removeRep(exId,idx,repRange,wupTarget=null){
+  const sets=A.sessionSets[exId];
+  if(!sets)return;
+  setReps(exId,idx,lessReps(shownReps(exId,idx),wupTarget!==null?wupTarget:repRange[1]),repRange[0]);
+}
+// Log-mode exercises have no target
+function repTarget(ex){return!ex.libId&&A.isLogWorkout?null:ex.wupTargetReps||ex.repRange[1];}
+function shownReps(exId,idx){
+  return repsToLog(A.sessionSets[exId],idx,repTarget(A.sessionExercises.find(e=>e.id===exId)));
+}
+// Rep numbers and ✓ of the undone sets, without touching the field being typed in
+function refreshUndoneSets(exId){
+  const sets=A.sessionSets[exId],ex=A.sessionExercises.find(e=>e.id===exId);
+  if(!sets||!ex)return;
+  sets.forEach((s,i)=>{
+    if(s.done)return;
+    const ok=setState(sets,i,repTarget(ex))==='ok',reps=shownReps(exId,i);
+    const btn=document.getElementById(`rep-btn-${exId}-${i}`),chk=document.getElementById(`chk-btn-${exId}-${i}`);
+    if(btn){if(reps)btn.textContent=String(reps);btn.classList.toggle('has-val',ok||!!s.reps);}
+    if(chk){chk.classList.toggle('dim',!ok);chk.setAttribute('aria-disabled',String(!ok));}
+  });
 }
 function setReps(exId,idx,next,lo){
   const sets=A.sessionSets[exId];
@@ -688,24 +713,28 @@ function setReps(exId,idx,next,lo){
     btn.classList.add('has-val');
     btn.classList.remove('editing');
     btn.classList.toggle('below-min',next<lo);
-    // Update check button opacity
-    const chk=document.getElementById(`chk-btn-${exId}-${idx}`);
-    if(chk){chk.disabled=false;chk.classList.remove('dim');}
   }
+  refreshUndoneSets(exId);
   persistSession();
 }
 
 function markSetDone(exId,idx){
   const sets=A.sessionSets[exId];
-  if(!sets||!sets[idx].reps)return;
-  const w=parseFloat(sets[idx].weight);
+  if(!sets||!sets[idx]||sets[idx].done)return;
   const ex=A.sessionExercises.find(e=>e.id===exId);
-  sets[idx]={...sets[idx],done:true,editing:false};
+  const state=setState(sets,idx,repTarget(ex));
+  if(state!=='ok'){
+    showToast(state==='order'?`${t('set_first')} ${sets.findIndex(s=>!s.done)+1}`:t(state==='weight'?'set_need_weight':'set_need_reps'),3500);
+    return;
+  }
+  const w=parseFloat(sets[idx].weight);
+  sets[idx]={...sets[idx],reps:String(shownReps(exId,idx)),done:true,editing:false};
   rememberWeight(ex,exId,w);
   if(navigator.vibrate)navigator.vibrate(30);
   persistSession();
   if(!allDone())startRest(getRestDuration());
   renderSetRow(exId,idx);
+  refreshUndoneSets(exId);
   updateProgress();
   updateFinishBtn();
 }
@@ -743,6 +772,7 @@ function updateKg(exId,idx,val){
     }
   }
   persistSession();
+  refreshUndoneSets(exId);
 }
 
 function finishWorkout(){
@@ -874,8 +904,9 @@ function icon(name,size=18){return `<svg viewBox="0 0 24 24" width="${size}" hei
 
 function buildSetRowHTML(ex,si,set,prevReps=0){
   const targetReps=ex.wupTargetReps||null;
-  const repLabel=set.reps?set.reps:(targetReps?String(targetReps):(ex.repRange[0]===ex.repRange[1]?`${ex.repRange[0]}`:`${ex.repRange[0]}–${ex.repRange[1]}`));
-  const isPlaceholder=!set.reps;
+  const allSets=A.sessionSets[ex.id],ready=!set.done&&setState(allSets,si,repTarget(ex))==='ok';
+  const repLabel=esc(repsToLog(allSets,si,repTarget(ex))||`${ex.repRange[0]}–${ex.repRange[1]}`);
+  const isPlaceholder=!set.reps&&!ready;
   const isEditing=set.editing===true;
   const floorMin=Math.min(ex.repRange[0],targetReps||ex.repRange[0]);
   const isBelowMin=set.reps&&parseInt(set.reps)<floorMin;
@@ -892,7 +923,7 @@ function buildSetRowHTML(ex,si,set,prevReps=0){
     const prevHint=(!set.done&&prevReps>0&&prevReps<ex.repRange[0])
       ?`<span style="display:block;font-size:9px;color:#e05555;margin-top:2px;line-height:1">${t('reps_prev_low')} ${prevReps}</span>`
       :'';
-    repsCell=`<div style="display:flex;flex-direction:column;align-items:center"><div class="rep-cell"><button id="rep-btn-${ex.id}-${si}" class="${cls}" onclick="cycleReps('${ex.id}',${si},[${ex.repRange}],${targetReps!==null?targetReps:'null'})">${repLabel}</button><button class="rep-plus" aria-label="${esc(t('reps_more'))}" onclick="addRep('${ex.id}',${si},[${ex.repRange}],${targetReps!==null?targetReps:'null'})">+</button></div>${prevHint}</div>`;
+    repsCell=`<div style="display:flex;flex-direction:column;align-items:center"><div class="rep-cell"><button class="rep-step rep-minus" aria-label="${esc(t('reps_less'))}" onclick="removeRep('${ex.id}',${si},[${ex.repRange}],${targetReps!==null?targetReps:'null'})">−</button><button id="rep-btn-${ex.id}-${si}" class="${cls}" onclick="cycleReps('${ex.id}',${si},[${ex.repRange}],${targetReps!==null?targetReps:'null'})">${repLabel}</button><button class="rep-step rep-plus" aria-label="${esc(t('reps_more'))}" onclick="addRep('${ex.id}',${si},[${ex.repRange}],${targetReps!==null?targetReps:'null'})">+</button></div>${prevHint}</div>`;
   }else{
     repsCell=`<div class="rep-display${isBelowMin?' below-min':''}">${esc(set.reps)}</div>`;
   }
@@ -910,11 +941,10 @@ function buildSetRowHTML(ex,si,set,prevReps=0){
   // Action cell
   let actionCell;
   if(isEditing){
-    const dim=set.reps?'':'dim';
-    actionCell=`<button id="chk-btn-${ex.id}-${si}" class="btn-check ${dim}" onclick="saveEdit('${ex.id}',${si})" ${set.reps?'':'disabled'}>✓</button>`;
+    actionCell=`<button id="chk-btn-${ex.id}-${si}" class="btn-check" onclick="saveEdit('${ex.id}',${si})">✓</button>`;
   }else if(!set.done){
-    const dim=set.reps?'':'dim';
-    actionCell=`<button id="chk-btn-${ex.id}-${si}" class="btn-check ${dim}" onclick="markSetDone('${ex.id}',${si})" ${set.reps?'':'disabled'}>✓</button>`;
+    // Only the next set is lit; tapping another one tells what is missing
+    actionCell=`<button id="chk-btn-${ex.id}-${si}" class="btn-check${ready?'':' dim'}" aria-disabled="${!ready}" onclick="markSetDone('${ex.id}',${si})">✓</button>`;
   }else{
     // Done — double-tap emoji to enter edit mode
     // Use a tap counter approach for mobile double-tap
@@ -1954,13 +1984,13 @@ function toggleRestInWorkout(){
   showToast(on?t('rest_toggled_off'):`${t('rest_toggled_on')} ${fmtTime(getRestDuration())}`);
 }
 let _toastTimer=null;
-function showToast(msg){
+function showToast(msg,ms=1800){
   let el=document.getElementById('toast');
   if(!el){el=document.createElement('div');el.id='toast';el.className='toast';document.body.appendChild(el);}
   el.textContent=msg;
   el.classList.add('visible');
   clearTimeout(_toastTimer);
-  _toastTimer=setTimeout(()=>el.classList.remove('visible'),1800);
+  _toastTimer=setTimeout(()=>el.classList.remove('visible'),ms);
 }
 
 function deleteSession(idx){

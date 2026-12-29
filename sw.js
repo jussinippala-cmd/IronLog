@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rautaloki-v8';
+const CACHE_NAME = 'rautaloki-v9';
 const ASSETS = [
   './',
   './index.html',

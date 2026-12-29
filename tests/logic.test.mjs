@@ -226,7 +226,7 @@ test('countBlockSessions: uncounted partials are skipped', () => {
   assert.equal(countBlockSessions(h,'1',0), 1);
 });
 
-const {effectiveWupWeek, progressionReps, workingWeightAfterSet, moreReps} = require('../logic.js');
+const {effectiveWupWeek, progressionReps, workingWeightAfterSet, moreReps, lessReps} = require('../logic.js');
 
 test('effectiveWupWeek: the first session of a new week is already on the next step', () => {
   assert.equal(effectiveWupWeek(3, '2027-W03', '2027-W03'), 3);
@@ -249,8 +249,34 @@ test('workingWeightAfterSet: deload never lowers the working weight', () => {
   assert.equal(workingWeightAfterSet(40, {deload: true, base: null}), 40);
   assert.equal(workingWeightAfterSet(100, {deload: false, base: 105}), 100);
 });
+test('lessReps starts from the target and stops at 1', () => {
+  assert.equal(lessReps(NaN, 8), 7);
+  assert.equal(lessReps(9, 8), 8);
+  assert.equal(lessReps(1, 8), 1);
+});
+
 test('moreReps goes past the target', () => {
   assert.equal(moreReps(NaN, 8), 9);
   assert.equal(moreReps(9, 8), 10);
   assert.equal(moreReps(100, 8), 100);
+});
+
+test('setState: only the next undone set is ready, and a weight is enough', () => {
+  const {setState, repsToLog} = require('../logic.js');
+  const s = (weight, reps = '', done = false) => ({weight, reps, done});
+  let sets = [s('60'), s('60'), s('60')];
+  assert.deepEqual(sets.map((_, i) => setState(sets, i, 8)), ['ok', 'order', 'order']);
+  assert.equal(repsToLog(sets, 0, 8), 8);
+  sets = [s('60', '7', true), s('60'), s('60')];
+  assert.deepEqual([1, 2].map(i => setState(sets, i, 8)), ['ok', 'order']);
+  assert.equal(repsToLog(sets, 1, 8), 8); // the target, not what the last set fell to
+  // no weight: reps chosen by hand are enough, later sets follow
+  sets = [s(''), s('')];
+  assert.equal(setState(sets, 0, 8), 'weight');
+  assert.equal(setState([s('', '8'), s('')], 0, 8), 'ok');
+  assert.equal(setState([s('', '8', true), s('')], 1, 8), 'ok');
+  // log mode: no target, so the first set needs reps and the next ones copy it
+  assert.equal(setState([s('60'), s('60')], 0, null), 'reps');
+  assert.equal(repsToLog([s('60', '10', true), s('60')], 1, null), 10);
+  assert.equal(setState([s('60', '10', true), s('60')], 1, null), 'ok');
 });

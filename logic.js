@@ -97,6 +97,33 @@ function moreReps(current,hi){
   return Math.min((Number.isFinite(current)?current:hi)+1,100);
 }
 
+// Next value for the "−" button: one rep fewer than shown, starting from the
+// target. Stops at 1 instead of wrapping like the rep number does.
+function lessReps(current,hi){
+  return Math.max((Number.isFinite(current)?current:hi)-1,1);
+}
+
+// Reps that ✓ logs for a set: the user's own number, else the target, else
+// (no target in log mode) the same as the set before. null when nothing is known.
+function repsToLog(sets,idx,target){
+  for(let i=idx;i>=0;i--){
+    const r=parseInt(sets[i].reps);
+    if(r>0)return r;
+    if(target)return target;
+  }
+  return null;
+}
+
+// Whether the ✓ of an undone set can be used. Only the first undone set can be
+// ready: 'ok', or why not: 'order', 'weight' or 'reps'. Without a weight
+// (pull-ups) choosing the reps is enough, and later sets follow the first.
+function setState(sets,idx,target){
+  if(sets.findIndex(s=>!s.done)!==idx)return'order';
+  if(!repsToLog(sets,idx,target))return'reps';
+  const s=sets[idx];
+  return String(s.weight??'').trim()!==''||parseInt(s.reps)>0||sets.some(x=>x.done)?'ok':'weight';
+}
+
 // Which item of a rotating list to show today — stable all day, changes
 // tomorrow. Day-of-year mod list length, so it cycles predictably.
 function dailyPhraseIndex(date,count){
@@ -172,5 +199,5 @@ function plateBreakdown(total,barWeight,plateSizes){
 }
 
 if(typeof module!=='undefined'&&module.exports){
-  module.exports={roundToHalf,computeStartWeight,getWeekReps,est1RM,plateBreakdown,shouldRestAlert,isoWeekNumber,tipLeft,matchExerciseNames,exerciseKey,nextCycleReps,moreReps,effectiveWupWeek,progressionReps,workingWeightAfterSet,dailyPhraseIndex,countBlockSessions,deriveBlockStart,parseCSV,sessionImportKey,normalizeDecimal};
+  module.exports={roundToHalf,computeStartWeight,getWeekReps,est1RM,plateBreakdown,shouldRestAlert,isoWeekNumber,tipLeft,matchExerciseNames,exerciseKey,nextCycleReps,moreReps,lessReps,repsToLog,setState,effectiveWupWeek,progressionReps,workingWeightAfterSet,dailyPhraseIndex,countBlockSessions,deriveBlockStart,parseCSV,sessionImportKey,normalizeDecimal};
 }
