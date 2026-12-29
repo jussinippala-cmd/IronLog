@@ -2,13 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require = createRequire(import.meta.url);
-const {roundToHalf, computeStartWeight, getWeekReps, est1RM, plateBreakdown, shouldRestAlert, isoWeekNumber, tipLeft, matchExerciseNames, exerciseKey, nextCycleReps, dailyPhraseIndex} = require('../logic.js');
-
-test('roundToHalf rounds to nearest 0.5', () => {
-  assert.equal(roundToHalf(61.2), 61);
-  assert.equal(roundToHalf(61.3), 61.5);
-  assert.equal(roundToHalf(102.5), 102.5);
-});
+const L = require('../logic.js');
+const {computeStartWeight, getWeekReps, est1RM, plateBreakdown, plateLayout, shouldRestAlert, isoWeekNumber, tipLeft, matchExerciseNames, exerciseKey, nextCycleReps, dailyPhraseIndex} = require('../logic.js');
 
 test('computeStartWeight: no previous weight → empty string', () => {
   assert.equal(computeStartWeight(null, {}), '');
@@ -24,9 +19,9 @@ test('computeStartWeight: two fails → 10% deload', () => {
   assert.equal(computeStartWeight(100, {failStreak: 1}), '100');
 });
 
-test('computeStartWeight: bump adds progression pct, rounded to 0.5', () => {
+test('computeStartWeight: bump adds progression pct, rounded to a loadable weight', () => {
   assert.equal(computeStartWeight(100, {bump: true, pct: 2.5}), '102.5');
-  assert.equal(computeStartWeight(80, {bump: true, pct: 2.5}), '82');
+  assert.equal(computeStartWeight(80, {bump: true, pct: 2.5}), '82.5');
   assert.equal(computeStartWeight(100, {bump: true, pct: 5}), '105');
 });
 
@@ -72,8 +67,8 @@ test('plateBreakdown: bar only and sub-bar weights', () => {
 
 test('plateBreakdown: leftover when weight not plate-divisible', () => {
   const r = plateBreakdown(21.4, 20);
-  assert.deepEqual(r.plates, [0.5]);
-  assert.ok(r.remainder > 0 && r.remainder < 0.5);
+  assert.deepEqual(r.plates, []);
+  assert.ok(Math.abs(r.remainder - 0.7) < 1e-9);
 });
 
 test('shouldRestAlert: fires on fresh expiry and on late notice after page suspend', () => {
@@ -237,12 +232,12 @@ test('effectiveWupWeek: skipped weeks move one step, no anchor stays put', () =>
   assert.equal(effectiveWupWeek(2, '2027-W03', '2027-W09'), 3);
   assert.equal(effectiveWupWeek(1, null, '2027-W09'), 1);
 });
-test('progressionReps: hitting the target is enough, inside the current range', () => {
-  assert.equal(progressionReps(8, [6, 10]), 8);   // strength week 1
-  assert.equal(progressionReps(12, [6, 10]), 10); // above-range target
-  assert.equal(progressionReps(6, [15, 20]), 15); // last block was heavier
-  assert.equal(progressionReps(undefined, [6, 10]), 10); // old history
+test('progressionReps: the target the session asked for, top of range without one', () => {
+  assert.equal(L.progressionReps(12, [6, 10]), 12);
+  assert.equal(L.progressionReps(5, [6, 10]), 5);
+  assert.equal(L.progressionReps(undefined, [6, 10]), 10);
 });
+
 test('workingWeightAfterSet: deload never lowers the working weight', () => {
   assert.equal(workingWeightAfterSet(63, {deload: true, base: 105}), 105);
   assert.equal(workingWeightAfterSet(110, {deload: true, base: 105}), 110);
@@ -261,8 +256,280 @@ test('moreReps goes past the target', () => {
   assert.equal(moreReps(100, 8), 100);
 });
 
+test('scaleWeightForReps: more reps → lighter, fewer → heavier, unknown → unchanged', () => {
+  assert.ok(Math.abs(L.scaleWeightForReps(100, 10, 12) - 95.24) < 0.01);
+  assert.ok(Math.abs(L.scaleWeightForReps(100, 10, 6) - 111.11) < 0.01);
+  assert.equal(L.scaleWeightForReps(100, null, 6), 100);
+  assert.equal(L.scaleWeightForReps(100, 10, null), 100);
+  assert.equal(L.scaleWeightForReps(72.3, 10, 10), 72.3);
+});
+
+test('computeStartWeight: follows the rep target and still adds the increment', () => {
+  assert.equal(computeStartWeight(100, {fromReps: 10, toReps: 12}), '95');
+  assert.equal(computeStartWeight(100, {fromReps: 10, toReps: 12, bump: true}), '97.5');
+  assert.equal(computeStartWeight(100, {fromReps: 10, toReps: 15, deload: true}), '60');
+});
+
+test('computeStartWeight: a bump always moves light weights up', () => {
+  for (const w of [2.5, 5, 10, 12.5, 20, 30]) assert.equal(computeStartWeight(w, {bump: true}), String(w + 2.5));
+});
+
+test('nextFailStreak: one 10% drop per two fails, not on every later fail', () => {
+  assert.equal(L.nextFailStreak(0, false), 1);
+  assert.equal(L.nextFailStreak(1, false), 2);
+  assert.equal(L.nextFailStreak(2, false), 1);
+  assert.equal(L.nextFailStreak(2, true), 0);
+});
+
+test('earnedIncrease: every planned set must reach the target', () => {
+  const sets = (...r) => r.map(reps => ({reps: String(reps), weight: '100', done: true}));
+  assert.equal(L.earnedIncrease({target: 10, sets: sets(10, 10, 11)}, [6, 10]), true);
+  assert.equal(L.earnedIncrease({target: 12, sets: sets(12, 10, 12)}, [6, 10]), false);
+  assert.equal(L.earnedIncrease({target: 10, planned: 4, sets: sets(10)}, [6, 10], true), false);
+  assert.equal(L.earnedIncrease({target: 10, planned: 2, sets: sets(10, 10)}, [6, 10], true), true);
+  assert.equal(L.earnedIncrease({target: 10, sets: sets(10)}, [6, 10], true), false); // old partial, plan unknown
+  assert.equal(L.earnedIncrease({target: 10, sets: []}, [6, 10]), false);
+  assert.equal(L.earnedIncrease(null, [6, 10]), false);
+});
+
+test('topWeight: heaviest done set, whatever the order', () => {
+  assert.equal(L.topWeight([{weight: '100', done: true}, {weight: '80', done: true}, {weight: '120', done: false}]), 100);
+  assert.equal(L.topWeight([{weight: '', done: true}]), 0);
+  assert.equal(L.topWeight(undefined), 0);
+});
+
+test('parseWeight: accepts normal input, rejects garbage', () => {
+  assert.equal(L.parseWeight('72,5'), 72.5);
+  assert.equal(L.parseWeight('80.'), 80);
+  assert.equal(L.parseWeight(''), 0);
+  for (const bad of ['10..5kg', 'abc', '-5', '1e5', '5000']) assert.equal(L.parseWeight(bad), null);
+});
+
+test('localDateKey: uses the local day, not UTC', () => {
+  assert.equal(L.localDateKey(new Date(2026, 11, 23, 0, 30)), '2026-12-23');
+  assert.equal(L.localDateKey(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
+});
+
+test('isBetterSet: heavier wins, same weight needs more reps', () => {
+  assert.equal(L.isBetterSet(100, 10, {weight: 100, reps: 5}), true);
+  assert.equal(L.isBetterSet(100, 5, {weight: 100, reps: 5}), false);
+  assert.equal(L.isBetterSet(95, 20, {weight: 100, reps: 5}), false);
+  assert.equal(L.isBetterSet(50, 1, undefined), true);
+});
+
+test('linkExercise: library names get their id back, others stay free-form', () => {
+  const lib = {Quads: [{id: 'lib_squat', name: 'Squat'}]};
+  assert.deepEqual(L.linkExercise('Squat', lib), {id: 'lib_squat', libId: 'lib_squat', name: 'Squat', muscle: 'Quads'});
+  assert.deepEqual(L.linkExercise('lib_squat', lib), {id: 'lib_squat', libId: 'lib_squat', name: 'Squat', muscle: 'Quads'});
+  assert.deepEqual(L.linkExercise('Oma liike', lib), {id: 'Oma liike', name: 'Oma liike', muscle: 'Other'});
+});
+
+test('sanitizeStorage: keeps a normal backup as it was', () => {
+  const s = {
+    il_history: JSON.stringify([{id: 1, date: '2026-12-20T10:00:00.000Z', blockId: 1, blockLabel: 'Block 1', dayLabel: 'Full Body A', duration: 50, notes: 'Hyvä "treeni" <3',
+      exercises: [{id: 'b1_squat', libId: 'lib_squat', name: 'Squat', muscle: 'Quads', target: 10, sets: [{reps: '10', weight: '72.5', done: true}]}, {id: 'log1ab', name: "Oma 'liike'", muscle: 'Other', sets: [{reps: '8', weight: '', done: true}]}]}]),
+    il_weights: '{"lib_squat":72.5}', il_profile: '{"freq":3,"sex":"male","mode":"program"}', il_settings: '{"restSeconds":90,"lang":"fi"}',
+    il_wup_goal: 'strength', il_wup_week: '2', il_wup_anchor: '2026-W51', il_nextDay: '"B"', il_blockStart: '1766000000000',
+    il_customworkouts: '[{"id":"custom_1","name":"Jalat & selkä","exerciseIds":["lib_squat"],"createdAt":1}]',
+    il_activesession: '{"exercises":[{"id":"b1_squat","sets":4,"repRange":[6,10],"wupTargetReps":10,"startWeight":"102.5","baseReps":null}],"sets":{"b1_squat":[{"reps":"","weight":"100","done":false}]},"start":1}',
+  };
+  const out = L.sanitizeStorage(s);
+  assert.deepEqual(Object.keys(out).sort(), Object.keys(s).sort());
+  for (const k of Object.keys(s)) if (!k.startsWith('il_wup')) assert.deepEqual(JSON.parse(out[k]), JSON.parse(s[k]), k);
+  assert.equal(out.il_wup_goal, 'strength');
+});
+
+test('sanitizeStorage: nothing that could run as code gets through', () => {
+  const x = '<img src=x onerror=alert(1)>';
+  const out = L.sanitizeStorage({
+    evil: '1', il_unknown: '1', il_wup_goal: x, il_wup_week: x,
+    il_weights: JSON.stringify({lib_squat: x, [x]: 5}), il_settings: JSON.stringify({restSeconds: x, lang: x}), il_profile: JSON.stringify({freq: x, sex: 'male'}),
+    il_bodyweight: JSON.stringify([{date: x, kg: x}]),
+    il_history: JSON.stringify([{blockId: x, duration: x, exercises: [{id: "a');alert(1)//", muscle: x, sets: [{reps: x, weight: x}]}]}]),
+    il_activesession: JSON.stringify({exercises: [{id: 'a', repRange: ['alert(1)', 2], sets: 'alert(1)', wupTargetReps: 'alert(1)'}], sets: {[x]: []}}),
+  });
+  const all = JSON.stringify(out);
+  assert.equal(/alert|</.test(all), false, all);
+  assert.equal('evil' in out || 'il_unknown' in out, false);
+});
+
+test('sanitizeStorage: broken JSON is an error, not half a restore', () => {
+  assert.throws(() => L.sanitizeStorage({il_history: '[{'}));
+  assert.throws(() => L.sanitizeStorage({il_history: '{}'}));
+});
+
+test('weights: pounds survive the trip through stored kilograms', () => {
+  for (const lb of [2.5, 45, 135, 137.5, 225, 317.5, 1000]) {
+    assert.equal(L.weightField(L.typedToKg(String(lb), 'lb'), 'lb'), String(lb));
+  }
+  assert.equal(L.weightText('61.235', 'lb'), '135 lb');
+  assert.equal(L.weightText('72.5', 'kg'), '72.5kg');
+  assert.equal(L.typedToKg('72,5', 'kg'), '72.5');
+  assert.equal(L.typedToKg('abc', 'lb'), 'abc');
+  assert.equal(L.weightField('', 'lb'), '');
+});
+
+test('computeStartWeight in pounds moves in 5 lb steps', () => {
+  const lb = (w, o) => L.weightNum(computeStartWeight(+L.typedToKg(String(w), 'lb'), {unit: 'lb', ...o}), 'lb');
+  assert.equal(lb(135, {bump: true}), 140);
+  assert.equal(lb(20, {bump: true}), 25);
+  assert.equal(lb(135, {deload: true}), 80);
+  assert.equal(lb(200, {failStreak: 2}), 180);
+  assert.equal(lb(135, {}), 135);
+});
+
+test('bestEst1RM: more reps at the same weight is progress', () => {
+  assert.ok(L.bestEst1RM([{weight: '100', reps: '8'}]) > L.bestEst1RM([{weight: '100', reps: '6'}]));
+  assert.equal(L.bestEst1RM([{weight: '', reps: '8'}, {weight: '50', reps: ''}]), 0);
+  assert.equal(L.bestEst1RM([]), 0);
+});
+
+test('warmupSets: 40/60/80 %, loadable and below the working weight', () => {
+  assert.deepEqual(L.warmupSets(100, 'kg').map(s => [s.weight, s.reps]), [[40, 8], [60, 5], [80, 3]]);
+  assert.deepEqual(L.warmupSets(L.typedToKg('225', 'lb'), 'lb').map(s => s.weight), [90, 135, 180]);
+  assert.deepEqual(L.warmupSets(15, 'kg'), []);
+  assert.deepEqual(L.warmupSets(null, 'kg'), []);
+  for (let w = 20; w < 60; w += 0.5) {
+    const s = L.warmupSets(w, 'kg').map(x => x.weight);
+    assert.ok(s.every((x, i) => x < w && (!i || x > s[i - 1])), String(w));
+  }
+});
+
+test('reminderTimes: chosen days only, today skipped when trained or late', () => {
+  const wed = new Date(2026, 11, 23, 12, 0);
+  const days = r => r.map(d => `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${d.getMinutes()}`);
+  assert.deepEqual(days(L.reminderTimes([0, 2], '17:30', wed, false, 1)), ['12/23 17:30', '12/28 17:30']);
+  assert.deepEqual(days(L.reminderTimes([0, 2], '17:30', wed, true, 1)), ['12/28 17:30']);
+  assert.deepEqual(days(L.reminderTimes([2], '09:00', wed, false, 2)), ['12/30 9:0']);
+  assert.equal(L.reminderTimes([0, 1, 2, 3, 4, 5, 6], '23:00', wed, false).length, 28);
+  assert.deepEqual(L.reminderTimes([0], '25:00', wed, false), []);
+  assert.deepEqual(L.reminderTimes([], '17:00', wed, false), []);
+});
+
+test('reminderTimes keeps the clock time over a daylight-saving change', () => {
+  const r = L.reminderTimes([0, 1, 2, 3, 4, 5, 6], '17:00', new Date(2027, 2, 26, 12), false, 1);
+  assert.equal(r.length, 7);
+  assert.ok(r.every(d => d.getHours() === 17));
+});
+
+test('matchesSearch ignores case, accents and word order', () => {
+  assert.ok(L.matchesSearch('kasipaino vino', 'Vinopenkkipunnerrus käsipainoilla'));
+  assert.ok(L.matchesSearch('', 'anything'));
+  assert.ok(!L.matchesSearch('kyykky', 'Penkkipunnerrus', 'Bench Press'));
+});
+
+test('sanitizeStorage: own exercises and notes', () => {
+  const out = L.sanitizeStorage({
+    il_custom_ex: JSON.stringify([{id: 'lib_c_1', name: "O'Brien <b>", muscle: 'Chest', sets: 3, repRange: [8, 12]}, {id: '"><img>', name: 'x'}]),
+    il_ex_notes: JSON.stringify({"Penkki & 'vino'": 'Korkeus <4>', bad: {a: 1}})
+  });
+  const ex = JSON.parse(out.il_custom_ex);
+  assert.deepEqual([ex[0].id, ex[0].name, ex[0].repRange, ex[1].id], ['lib_c_1', "O'Brien <b>", [8, 12], '']);
+  assert.deepEqual(JSON.parse(out.il_ex_notes), {"Penkki & 'vino'": 'Korkeus <4>'});
+  assert.throws(() => L.sanitizeStorage({il_ex_notes: '[]'}));
+});
+
+test('every automatic weight exists in the gym', () => {
+  for (const unit of ['kg', 'lb']) {
+    const step = L.WEIGHT_STEP[unit];
+    for (let w = step / 2; w <= 300; w += step / 10) {
+      const kg = Number(L.typedToKg(String(Math.round(w * 100) / 100), unit));
+      for (const pct of [0.5, 1, 2.5, 5, 10]) for (const [fromReps, toReps] of [[null, null], [6, 12], [12, 6], [10, 12], [8, 7], [15, 8]]) {
+        for (const o of [{deload: true}, {failStreak: 2}, {bump: true}, {}]) {
+          const same = !fromReps && !o.deload && !o.failStreak && !o.bump;
+          if (same) continue; // the user's own weight is kept as typed
+          const out = L.weightNum(computeStartWeight(kg, {unit, pct, fromReps, toReps, ...o}), unit);
+          assert.ok(out >= step && Math.abs(out / step - Math.round(out / step)) < 1e-6, `${unit} ${w} ${pct} ${fromReps}-${toReps} ${JSON.stringify(o)} -> ${out}`);
+        }
+      }
+    }
+  }
+});
+
+test('up is heavier and two fails is lighter, on every dumbbell', () => {
+  for (let w = 2.5; w <= 60; w += 2.5) {
+    assert.equal(Number(computeStartWeight(w, {bump: true})), w + 2.5, 'bump ' + w);
+    if (w > 2.5) assert.ok(Number(computeStartWeight(w, {failStreak: 2})) < w, 'fail ' + w);
+  }
+  assert.equal(computeStartWeight(20.5, {bump: true}), '22.5'); // odd weight from an earlier version
+  assert.equal(computeStartWeight(100, {bump: true}), '102.5');
+  assert.equal(computeStartWeight(200, {bump: true}), '205');
+});
+
+test('plate calculator uses only common plates, down to 1.25 kg', () => {
+  assert.deepEqual(plateBreakdown(102.5, 20).plates, [25, 15, 1.25]);
+  assert.equal(plateBreakdown(101, 20).remainder, 0.5);
+});
+
+test('dumbbells: 1 kg steps up to 10 kg, then 2.5 kg', () => {
+  const rack = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12.5, 15, 17.5, 20, 22.5, 25, 27.5, 30];
+  const go = (w, o) => Number(computeStartWeight(w, {dumbbell: true, ...o}));
+  rack.slice(0, -1).forEach((w, i) => assert.equal(go(w, {bump: true}), rack[i + 1], 'up from ' + w));
+  rack.slice(1).forEach((w, i) => assert.equal(go(w, {failStreak: 2}), rack[i], 'down from ' + w));
+  for (let w = 0.5; w <= 30; w += 0.25) for (const pct of [0.5, 2.5, 10, 20]) for (const [fromReps, toReps] of [[6, 12], [12, 6], [8, 7]])
+    for (const o of [{deload: true}, {failStreak: 2}, {bump: true}, {}]) {
+      const out = go(w, {pct, fromReps, toReps, ...o});
+      assert.ok(out > 30 ? out % 2.5 === 0 : rack.includes(out), `${w} ${JSON.stringify(o)} -> ${out}`);
+    }
+  assert.deepEqual(L.warmupSets(20, 'kg', true).map(s => s.weight), [8, 12.5, 15]);
+  assert.equal(L.weightNum(computeStartWeight(+L.typedToKg('10', 'lb'), {unit: 'lb', bump: true, dumbbell: true}), 'lb'), 15);
+});
+
+test('plateLayout: in loading order, never overlapping, always on the sleeve', () => {
+  for (const plates of [[], [25, 15], [25, 20, 15, 10, 5, 2.5, 1.25], Array(12).fill(25), Array(500).fill(25)]) {
+    const l = plateLayout(plates, undefined, 108);
+    l.forEach((d, i) => {
+      assert.equal(d.p, plates[i]);
+      if (i) assert.ok(d.x >= l[i - 1].x + l[i - 1].w);
+      assert.ok(d.x + d.w <= 108 && d.w > 0 && d.h <= 100);
+    });
+  }
+});
+test('plateLayout: heavier plates are never smaller', () => {
+  for (const sizes of [[25, 20, 15, 10, 5, 2.5, 1.25], [45, 35, 25, 10, 5, 2.5]]) {
+    const h = plateLayout(sizes, sizes, 200).map(d => d.h);
+    h.forEach((v, i) => { if (i) assert.ok(v < h[i - 1]); });
+  }
+});
+
+test('rest sounds: loud and short', () => {
+  const {REST_SOUNDS, SOUND_RATE, renderRestSound} = require('../sounds.js');
+  for (const id of REST_SOUNDS) {
+    const d = renderRestSound(id), peak = d.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+    assert.ok(peak >= 0.85 && peak <= 0.91, id);
+    assert.ok(d.length / SOUND_RATE < 2.2, id);
+  }
+});
+
+test('heatmapWeeks: covers the first workout, whole Monday weeks, at least 12', () => {
+  const now = new Date(2026, 11, 29); // Tuesday
+  assert.equal(L.heatmapWeeks(now, now), 12);
+  assert.equal(L.heatmapWeeks(new Date(2026, 9, 12), now), 12); // Monday 11 weeks back
+  assert.equal(L.heatmapWeeks(new Date(2026, 9, 11, 23, 59), now), 13); // the Sunday before it
+  assert.equal(L.heatmapWeeks(new Date(2025, 11, 29), now), 53);
+  assert.equal(L.heatmapWeeks(new Date(NaN), now), 12);
+});
+
+test('exerciseSummaries: record, reps and sessions per exercise, most trained first', () => {
+  const s = (date, ...exercises) => ({date, exercises});
+  const sq = (...sets) => ({libId: 'lib_squat', muscle: 'Quads', sets: sets.map(([weight, reps]) => ({weight, reps}))});
+  const h = [
+    s('d1', {name: 'Oma', sets: [{weight: '10', reps: 8}]}, sq(['80', 5], ['80', 6])),
+    s('d2', sq(['82.5', 5]), {libId: 'lib_pullup', sets: [{weight: '', reps: 9}, {weight: '', reps: 7}]}),
+    s('d3', sq(['70', 12], ['', '']), {libId: 'lib_bench', sets: [{weight: '60', reps: ''}]}),
+  ];
+  const r = L.exerciseSummaries(h);
+  assert.deepEqual(r.map(e => e.key), ['lib_squat', 'Oma', 'lib_pullup']); // bench has no reps
+  assert.deepEqual(r[0].best, {weight: 82.5, reps: 5, date: 'd2'});
+  assert.deepEqual(r[0].mostReps, {reps: 12, date: 'd3'});
+  assert.deepEqual(r[0].sessions.map(x => x.i), [0, 1, 2]);
+  assert.equal(r[2].best, null);
+  assert.deepEqual(r[2].mostReps, {reps: 9, date: 'd2'});
+  assert.deepEqual(L.exerciseSummaries([]), []);
+});
+
 test('setState: only the next undone set is ready, and a weight is enough', () => {
-  const {setState, repsToLog} = require('../logic.js');
+  const {setState, repsToLog} = L;
   const s = (weight, reps = '', done = false) => ({weight, reps, done});
   let sets = [s('60'), s('60'), s('60')];
   assert.deepEqual(sets.map((_, i) => setState(sets, i, 8)), ['ok', 'order', 'order']);

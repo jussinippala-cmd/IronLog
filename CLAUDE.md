@@ -4,22 +4,27 @@ Salitreenin seurantasovellus. Vastaa käyttäjälle suomeksi ja tiiviisti.
 
 - **Tuotanto:** GitHub Pages, https://jussinippala-cmd.github.io/IronLog/. Push `main`-haaraan julkaisee heti, joten pushaa vain käyttäjän luvalla.
 - **Repo on julkinen:** ei salaisuuksia eikä henkilötietoja tiedostoihin tai commiteihin.
-- **Android-sovellus** on erillinen kopio repossa `rautaloki-app`. Korjauksia ei siirretä repojen välillä kysymättä.
+- **Android-sovellus** on repossa `rautaloki-app`. Web-tiedostot (`*.js`, `styles.css`, `index.html`, `animations/`) ovat molemmissa samat: tee muutos ensin sovellukseen ja kopioi tänne. Muutoksia ei siirretä repojen välillä kysymättä.
 
 ## Rakenne
 
-Vanilla JS, ei riippuvuuksia, ei build-vaihetta, ei taustapalvelinta. README:n maininta yhdestä HTML-tiedostosta on vanhentunut.
+Vanilla JS, ei riippuvuuksia, ei build-vaihetta, ei taustapalvelinta.
 
 - `index.html`: ohut runko
 - `logic.js`: puhtaat laskentafunktiot, testattavissa Nodella
+- `sounds.js`: lepohälytyksen äänet
 - `data.js`: liikkeet (`LIBRARY`), käännökset (`T`), ohjelmien generointi
+- `platform.js`: puhelimen ja selaimen erot; selaimessa puuttuvat lukitusnäyttö, muistutukset ja puhelimen oma lepohälytys
+- `extras.js`: yksiköt, omat liikkeet, muistiinpanot, lämmittelyt, treenin muokkaus
+- `settings.js`: asetussivu ja ikkunat
 - `app.js`: tila (`A`), näkymät, `render()`, tallennusavaimet (`SK`)
-- `sw.js`: offline-välimuisti
+- `animations/`: liikevideot (tehdään `rautaloki-app`-repon työkaluilla)
+- `sw.js`: offline-välimuisti; videot omassa välimuistissaan, kasvata `VIDEO_CACHE`, kun video muuttuu
 
 ## Komennot
 
 ```sh
-node --test tests/logic.test.mjs   # aja tiedosto, ei tests/-kansiota
+node --test tests/*.test.mjs       # aja tiedostot, ei tests/-kansiota
 python3 -m http.server 8765        # selaintestaus; file:// ei riitä
 ```
 
